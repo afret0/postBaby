@@ -68,6 +68,16 @@ go run . -migrate-from sqlite -migrate-from-dsn a.db -migrate-to mysql -migrate-
 
 视觉方案 A（2026-11-28 用户确认「中性底 + 橙信号」）：主色 Postman 橙 `#FF6C37` 只做信号（选中条、tab 下划线、发送按钮、变量高亮），大面积用中性底。列表栏 `paper` 底，主区是 `surface` 圆角卡（radiusMd + hairline 边框 + clip）；选中行 accentSoft 底 + 左 3px 橙条。全部颜色走 [lib/ui/theme.dart](../lib/ui/theme.dart) PbTokens，字号走常量（textMicro 10.5 / textCaption 11 / textSmall 12 / textBody 13 / textTitle 14 / textName 15 / textMono 12.5，monoLineHeight 1.75），不再散写裸字号。`MethodColors.of(method, brightness)` / `inkOn(method, background, brightness)` 双主题分色，`readableOn` 二分保证 4.5:1 —— `test/theme_contrast_test.dart` 锁定两主题全部文本/语法色对比度，改 token 必跑。`{{var}}` 高亮统一用 widgets.dart 的 `PbVarEditingController`（URL 栏与 KvEditor value 共用）。响应代码区：`_codePane` 行号（SelectionContainer.disabled 不可选）+ JSON 高亮（[lib/ui/json_highlight.dart](../lib/ui/json_highlight.dart)，pretty 才可高亮，raw 纯文本），Pretty/Raw 是真实二态段控。
 
+## Postman 迁移（2026-11-28 一次性完成）
+
+用户 Postman 账号数据已全量迁入本机 mac 库（3 空间 guoguo/uki/waterfowl、57 集合、926 请求、9 环境；原 My Workspace 保留）。工具与原始导出留在会话 `90669f1d-434f-4cad-87ff-acbebc14189b/files/`（fetch_postman.py + postman_export/ + migrate_postman.dart + postbaby_backup.sqlite）。可复用事实：
+
+- Postman API key 在 `~/Downloads/postman-key`（PMAK-，别回显）；`GET /globals` 是 404（公开 API 无 globals 端点）；空间列表可能含已删集合（拉取按 404 跳过）。
+- 迁移 id 用 uuidv5(URL ns, 'postbaby-migrate:<kind>:<postmanId>')，重跑幂等；写入走 applyRemote*（与 UI 导入同链路）。
+- **`flutter test <仓库外路径.dart>` 可直接跑纯 Dart main()**（import package:postbaby/* 正常解析，"No tests ran" 属正常退出 0），一次性工具不用进仓库；flutter 命令必须带镜像 env。
+- 应用库真实路径 `~/Library/Containers/com.afret0.postbaby/Data/Documents/postbaby.sqlite`（sandbox 容器）；**SQL 列名是 snake_case**（workspace_id/collection_id/body_mode），drift Dart 侧才是 camelCase。直写库前先 `.backup`、pgrep -x postbaby 精确 kill、写完 open 重开。
+- 源数据本身有 2 条非法 JSON body（GetWhiteBlackList 尾部 ¢、guild 移除成员 {"uid":}），按原文保真迁移，勿"修复"。
+
 ## logo 与图标
 
 像素风 L1「纸飞机+闪电」（2026-11-28 用户确认）。唯一真源 `assets/logo_source.png`（1254×1254，入 git、**不进 bundle**）；`assets/logo.png`（512 圆角透明）是应用内品牌图，pubspec assets 已收录。换图后跑 `~/.copilot/tools/mongoenv/bin/python tool/gen_icons.py` 一次重生成五端图标（mac appiconset / web favicon+icons / android mipmap / windows ico），全程 NEAREST 重采样，mac 用 Big Sur 824/r185 网格；脚本自检「artwork bbox 覆盖 ≥0.77」（是轮廓外接框占画布比例，**不是亮像素占比**）+ 四角透明 + maskable 不透明。换 logo 时 web/index.html 的 `favicon.png?v=` 版本号要同步 +1，否则浏览器缓存旧图标。
