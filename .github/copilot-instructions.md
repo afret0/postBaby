@@ -60,6 +60,10 @@ go run . -migrate-from sqlite -migrate-from-dsn a.db -migrate-to mysql -migrate-
 
 任务完成且验证通过后**自动 commit + push，无需逐次确认**（2026-11-28 用户明确的项目级授权，优先于全局「commit 逐次确认」规矩，只在本仓库生效）：只提交本轮范围内的改动（含本 instructions 的更新），显式列路径 add，不 `git add .`；message 沿用 `<版本号>: <中文描述>`（版本号取 pubspec.yaml）+ `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>` trailer。验证或构建失败不提交不 push；push 失败（远程领先需 rebase、冲突、hooks 拦截）停下报告，不 force push、不 amend。
 
+## macOS 沙盒网络
+
+macOS 两份 entitlements 必须含 `com.apple.security.network.client`（出站网络）：缺它时 release 包 Dart HTTP 全被沙盒拒（`SocketConnection failed, errno=1`，连本机代理都连不上），debug 因 Flutter 工具链临时注入 entitlement 而联网正常，**不能用 debug 验证联网功能**。2026-11-28 已修复（模板默认值曾缺失）。
+
 ## UI
 
 两栏布局（集合列表 + 编辑器/响应，2026-11-28 应用户要求移除工作空间侧栏）+ 可关闭的最右代码示例栏：工作空间切换/新建/重命名/删除全部在顶栏 `_workspaceSwitcher` 的 PopupMenuButton 里（重命名/删除只作用于当前空间），导入 Postman 在集合栏标题旁图标按钮。编辑器 `_MonoArea` 以 updateAt 作 key，防抖 500ms 才落库，非法 JSON 期间靠 rawMessage/原文保真。
