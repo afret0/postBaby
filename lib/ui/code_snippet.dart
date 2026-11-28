@@ -136,6 +136,11 @@ class CodeSnippetPane extends StatelessWidget {
                       },
               ),
               PbIconButton(
+                icon: Icons.chevron_right,
+                size: 15,
+                onPressed: () => state.setSnippetCollapsed(true),
+              ),
+              PbIconButton(
                 icon: Icons.close,
                 size: 15,
                 onPressed: () => state.setSnippetOpen(false),

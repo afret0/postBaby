@@ -154,7 +154,17 @@ class _HomePageState extends State<HomePage> {
           onEnd: _savePaneWidths,
         ),
         Expanded(child: _paneFill(_detail(tokens, snugRight: snippetVisible))),
-        if (snippetVisible) ...[
+        if (snippetVisible && state.snippetCollapsed)
+          _paneFill(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(0, spaceXs, spaceMd, spaceMd),
+              child: SizedBox(
+                width: 36,
+                child: _panelCard(_snippetRail(tokens), tokens),
+              ),
+            ),
+          )
+        else if (snippetVisible) ...[
           _dragHandle(
             key: const Key('snippetWidthHandle'),
             onDrag: (dx) {
@@ -176,6 +186,37 @@ class _HomePageState extends State<HomePage> {
           ),
         ],
       ],
+    );
+  }
+
+  Widget _snippetRail(PbTokens tokens) {
+    return InkWell(
+      mouseCursor: WidgetStateMouseCursor.clickable,
+      onTap: () => state.setSnippetCollapsed(false),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: spaceSm),
+            child: Icon(Icons.chevron_left, size: 16, color: tokens.inkMuted),
+          ),
+          Expanded(
+            child: Center(
+              child: RotatedBox(
+                quarterTurns: 1,
+                child: Text(
+                  '代码示例',
+                  style: TextStyle(
+                    fontSize: textSmall,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.4,
+                    color: tokens.inkMuted,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

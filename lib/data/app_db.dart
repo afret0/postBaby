@@ -374,6 +374,7 @@ class AppDb extends _$AppDb {
   static const collapsedFolderKeyPrefix = 'folderCollapsed:';
   static const paneWidthListKey = 'paneWidth:list';
   static const snippetOpenKey = 'snippetOpen';
+  static const snippetCollapsedKey = 'snippetCollapsed';
   static const snippetLangKey = 'snippetLang';
   static const snippetWidthKey = 'paneWidth:snippet';
   static const paneRatioEditorKey = 'paneRatio:editor';

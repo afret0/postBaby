@@ -52,6 +52,7 @@ class AppState extends ChangeNotifier {
   bool _cancelRequested = false;
   ThemeMode themeMode = ThemeMode.system;
   bool snippetOpen = true;
+  bool snippetCollapsed = false;
   String snippetLang = 'curl';
   String? toast;
 
@@ -68,6 +69,8 @@ class AppState extends ChangeNotifier {
     };
     snippetOpen =
         await db.setting(AppDb.snippetOpenKey, fallback: 'true') != 'false';
+    snippetCollapsed =
+        await db.setting(AppDb.snippetCollapsedKey, fallback: 'false') == 'true';
     final lang = await db.setting(AppDb.snippetLangKey, fallback: 'curl');
     snippetLang = snippetLanguageById(lang) == null ? 'curl' : lang;
     final purged = await db.purgeHistory();
@@ -859,6 +862,14 @@ class AppState extends ChangeNotifier {
     await db.setSetting(AppDb.snippetOpenKey, open ? 'true' : 'false');
     notifyListeners();
     developer.log('done, 代码示例栏开关已持久化, snippetOpen: $open');
+  }
+
+  Future<void> setSnippetCollapsed(bool collapsed) async {
+    snippetCollapsed = collapsed;
+    await db.setSetting(
+        AppDb.snippetCollapsedKey, collapsed ? 'true' : 'false');
+    notifyListeners();
+    developer.log('done, 代码示例栏折叠已持久化, snippetCollapsed: $collapsed');
   }
 
   Future<void> setSnippetLang(String id) async {
