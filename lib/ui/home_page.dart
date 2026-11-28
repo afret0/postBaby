@@ -471,7 +471,12 @@ class _HomePageState extends State<HomePage> {
           PbIconButton(
             icon: Icons.settings_outlined,
             tooltip: '设置',
-            onPressed: () => showSettings(context, state, bg: bg),
+            onPressed: () => showSettings(
+              context,
+              state,
+              bg: bg,
+              routeSettings: const RouteSettings(name: 'settings'),
+            ),
           ),
         ],
       ),

@@ -13,9 +13,10 @@ import 'theme.dart';
 import 'widgets.dart';
 
 Future<void> showSettings(BuildContext context, AppState state,
-    {BgState? bg}) {
+    {BgState? bg, RouteSettings? routeSettings}) {
   return showDialog<void>(
     context: context,
+    routeSettings: routeSettings,
     builder: (context) => _SettingsDialog(state: state, bg: bg),
   );
 }

@@ -1,7 +1,9 @@
 import 'dart:developer' as developer;
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:nativeapi/nativeapi.dart' show DisplayManager, Rectangle;
 import 'package:window_manager/window_manager.dart';
 
@@ -11,7 +13,10 @@ import 'state/bg_state.dart';
 import 'synthetic_paste.dart';
 import 'sync/sync_engine.dart';
 import 'ui/home_page.dart';
+import 'ui/settings_dialog.dart';
 import 'ui/theme.dart';
+
+final GlobalKey<NavigatorState> pbNavigatorKey = GlobalKey<NavigatorState>();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -74,6 +79,8 @@ class PbApp extends StatefulWidget {
 }
 
 class _PbAppState extends State<PbApp> {
+  final FocusNode _shortcutFocus = FocusNode(debugLabel: 'settingsShortcut');
+
   @override
   void initState() {
     super.initState();
@@ -93,7 +100,49 @@ class _PbAppState extends State<PbApp> {
     widget.state.removeListener(_onChanged);
     widget.state.sync.removeListener(_onChanged);
     widget.bg?.removeListener(_onChanged);
+    _shortcutFocus.dispose();
     super.dispose();
+  }
+
+  void _openSettingsShortcut() {
+    developer.log('hit, Cmd/Ctrl+, 打开设置');
+    final NavigatorState? nav = pbNavigatorKey.currentState;
+    if (nav == null) {
+      return;
+    }
+    ModalRoute<Object?>? top;
+    nav.popUntil((Route<dynamic> route) {
+      top ??= route is ModalRoute<Object?> ? route : null;
+      return true;
+    });
+    if (top is! PageRoute<dynamic>) {
+      if (top?.settings.name == 'settings') {
+        developer.log('skip, 设置窗已打开');
+      } else {
+        developer.log('skip, 最上层已有弹窗, 不叠开设置');
+      }
+      return;
+    }
+    showSettings(
+      nav.context,
+      widget.state,
+      bg: widget.bg,
+      routeSettings: const RouteSettings(name: 'settings'),
+    );
+  }
+
+  bool get _nativeDesktop {
+    if (kIsWeb) {
+      return false;
+    }
+    return Platform.isMacOS || Platform.isWindows || Platform.isLinux;
+  }
+
+  bool get _shortcutMeta {
+    if (kIsWeb) {
+      return defaultTargetPlatform == TargetPlatform.macOS;
+    }
+    return Platform.isMacOS;
   }
 
   @override
@@ -101,9 +150,31 @@ class _PbAppState extends State<PbApp> {
     return MaterialApp(
       title: 'postBaby',
       debugShowCheckedModeBanner: false,
+      navigatorKey: pbNavigatorKey,
       theme: buildPbTheme(Brightness.light),
       darkTheme: buildPbTheme(Brightness.dark),
       themeMode: widget.state.themeMode,
+      builder: (BuildContext context, Widget? child) {
+        if (!_nativeDesktop || child == null) {
+          return child ?? const SizedBox.shrink();
+        }
+        final bool meta = _shortcutMeta;
+        return CallbackShortcuts(
+          bindings: <ShortcutActivator, VoidCallback>{
+            SingleActivator(
+              LogicalKeyboardKey.comma,
+              meta: meta,
+              control: !meta,
+              includeRepeats: false,
+            ): _openSettingsShortcut,
+          },
+          child: Focus(
+            focusNode: _shortcutFocus,
+            skipTraversal: true,
+            child: child,
+          ),
+        );
+      },
       home: HomePage(state: widget.state, bg: widget.bg),
     );
   }
