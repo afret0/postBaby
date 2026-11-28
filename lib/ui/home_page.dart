@@ -593,7 +593,7 @@ class _HomePageState extends State<HomePage> {
       children.add(KeyedSubtree(
           key: ValueKey('c:${collection.id}'), child: header));
       if (!collapsed) {
-        _emitFolderChildren(collection, buildFolderTree(items), tokens, 0,
+        _emitFolderChildren(collection, buildFolderTree(items), tokens, 1,
             entries, children, draggable);
       }
     }
