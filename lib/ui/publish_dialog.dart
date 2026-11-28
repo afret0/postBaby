@@ -10,6 +10,7 @@ import '../publish/docs_auto_sync.dart';
 import '../publish/docs_client.dart';
 import '../publish/docs_preview.dart';
 import '../state/app_state.dart';
+import '../sync/server_store.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -143,7 +144,8 @@ class _PublishDialogState extends State<_PublishDialog> {
           collectionJson: collectionJson,
         );
       }
-      await state.db.setSetting(AppDb.docsServerUrlKey, baseUrl);
+      await state.db.setSetting(
+          AppDb.docsServerUrlKey, ServerStore.displayAddress(baseUrl));
       await state.db.upsertPublish(
         collectionId: widget.collection.id,
         docId: doc.docId,
