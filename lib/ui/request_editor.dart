@@ -140,7 +140,7 @@ class _RequestEditorState extends State<RequestEditor>
           child: Padding(
             padding: const EdgeInsets.all(spaceMd),
             child: _MonoArea(
-              key: ValueKey('grpc:${request.id}:${request.updateAt}'),
+              key: ValueKey('grpc:${request.id}'),
               text: config.messageJson,
               hint: '{\n  "field": "value"\n}',
               onChanged: (text) {
@@ -220,7 +220,7 @@ class _RequestEditorState extends State<RequestEditor>
         children: [
           Expanded(
             child: _InlineName(
-              key: ValueKey('name:${request.id}:${request.updateAt}'),
+              key: ValueKey('name:${request.id}'),
               name: request.name,
               onRename: (name) {
                 state.updateOpenRequest(request.copyWith(name: name));
@@ -276,7 +276,7 @@ class _RequestEditorState extends State<RequestEditor>
                   Container(width: 1, color: tokens.hairline),
                   Expanded(
                     child: _UrlField(
-                      key: ValueKey('url:${request.id}:${request.updateAt}'),
+                      key: ValueKey('url:${request.id}'),
                       url: request.url,
                       varsOf: state.effectiveVars,
                       onChanged: (url) {
@@ -407,7 +407,7 @@ class _RequestEditorState extends State<RequestEditor>
     final editor = SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(spaceMd, spaceSm, spaceMd, spaceMd),
       child: KvEditor(
-        key: ValueKey('$kind:${state.requestId}:${state.openRequest?.updateAt}'),
+        key: ValueKey('$kind:${state.requestId}'),
         entries: KvEntry.listFromJson(raw),
         varsOf: state.effectiveVars,
         onChanged: (entries) => onChanged(KvEntry.listToJson(entries)),
@@ -542,8 +542,7 @@ class _RequestEditorState extends State<RequestEditor>
                   ? SingleChildScrollView(
                       padding: const EdgeInsets.all(spaceMd),
                       child: KvEditor(
-                        key: ValueKey(
-                            'bodykv:${request.id}:${request.updateAt}'),
+                        key: ValueKey('bodykv:${request.id}'),
                         entries: KvEntry.listFromJson(request.body),
                         varsOf: state.effectiveVars,
                         onChanged: (entries) {
@@ -556,7 +555,7 @@ class _RequestEditorState extends State<RequestEditor>
                   : Padding(
                       padding: const EdgeInsets.all(spaceMd),
                       child: _MonoArea(
-                        key: ValueKey('body:${request.id}:${request.updateAt}'),
+                        key: ValueKey('body:${request.id}'),
                         text: request.body,
                         hint: request.bodyMode == 'json'
                             ? '{\n  "key": "value"\n}'
@@ -575,7 +574,7 @@ class _RequestEditorState extends State<RequestEditor>
     return Padding(
       padding: const EdgeInsets.all(spaceMd),
       child: _MonoArea(
-        key: ValueKey('desc:${request.id}:${request.updateAt}'),
+        key: ValueKey('desc:${request.id}'),
         text: request.description,
         hint: '接口说明（支持 Markdown 文本，导出时随 Postman 集合格式携带）',
         onChanged: (description) {
@@ -763,16 +762,27 @@ class _MonoArea extends StatefulWidget {
 
 class _MonoAreaState extends State<_MonoArea> {
   late TextEditingController _controller;
+  late FocusNode _focus;
 
   @override
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.text);
+    _focus = FocusNode();
+  }
+
+  @override
+  void didUpdateWidget(covariant _MonoArea oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.text != _controller.text && !_focus.hasFocus) {
+      _controller.text = widget.text;
+    }
   }
 
   @override
   void dispose() {
     _controller.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -781,6 +791,7 @@ class _MonoAreaState extends State<_MonoArea> {
     final tokens = pbOf(context);
     return TextField(
       controller: _controller,
+      focusNode: _focus,
       onChanged: widget.onChanged,
       maxLines: null,
       expands: true,

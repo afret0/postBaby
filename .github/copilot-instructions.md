@@ -68,7 +68,7 @@ macOS 两份 entitlements 必须含 `com.apple.security.network.client`（出站
 
 ## UI
 
-两栏布局（集合列表 + 编辑器/响应，2026-11-28 应用户要求移除工作空间侧栏）+ 可关闭的最右代码示例栏：工作空间切换/新建/重命名/删除全部在顶栏 `_workspaceSwitcher` 的 PopupMenuButton 里（重命名/删除只作用于当前空间），导入 Postman 在集合栏标题旁图标按钮。编辑器 `_MonoArea` 以 updateAt 作 key，防抖 500ms 才落库，非法 JSON 期间靠 rawMessage/原文保真。
+两栏布局（集合列表 + 编辑器/响应，2026-11-28 应用户要求移除工作空间侧栏）+ 可关闭的最右代码示例栏：工作空间切换/新建/重命名/删除全部在顶栏 `_workspaceSwitcher` 的 PopupMenuButton 里（重命名/删除只作用于当前空间），导入 Postman 在集合栏标题旁图标按钮。编辑器（URL/名称/Body/Description/KV/gRPC message）只以请求 id 作 key，**禁止把 updateAt 放进 key**——防抖 500ms 落库会 bump updateAt，曾因此整棵 TextField 重建导致输入中途失焦（2026-11-28 修复，`test/editor_focus_test.dart` 锁定）。外部改动靠 `didUpdateWidget` 在**未聚焦**时刷新文本（`_UrlField`/`_MonoArea` 比对 text、KvEditor 比对 entries JSON）；聚焦期间外部改动不覆盖输入框，本地继续编辑即本地赢。非法 JSON 期间靠 rawMessage/原文保真。
 
 环境切换与编辑分离（2026-11-28 用户确认）：顶栏 `{} 环境名 ▾ | ✎` 是**同一边框的分裂按钮**——左段 PopupMenuButton **只切换激活环境**（环境列表 + 「无环境」，当前项橙色高亮；child 走 InkWell 需外包 MouseRegion click），右段 30×30 InkWell 铅笔（tooltip 编辑环境变量）开 env_manager，中间 1px hairline 竖线；编辑不得拆成与右侧全局图标同级的独立按钮（用户明确分级要求）。弹窗内激活是**名称旁大号文字按钮**（未激活=outlined「激活」，已激活=tonal accentSoft「已激活」+ tooltip 点击取消激活，最小 88×32），与右侧删除图标物理分离——不得合并回右侧小图标与删除相邻（用户老误点删除）。名称字段固定 260 宽。变量搜索（2026-11-28 用户确认 KEY+VALUE）：表格上方 240 宽搜索框（沿用接口搜索先例：trim+小写包含、带清除钮），KvEditor `filterQuery` 只过滤**渲染行**，`_rows`/onChanged 始终全量（编辑语义不被搜索破坏）；过滤中隐藏尾随空行、空结果显示「无匹配变量」、框旁「匹配 N 条」；切环境清空搜索。`test/env_ui_test.dart` 锁定下拉纯切换、分裂按钮同容器、激活按钮位置与 toggle、搜索过滤/清除/重置。
 
