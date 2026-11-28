@@ -436,7 +436,7 @@ function renderSection(entry, copyStore, langOptions) {
         <pre class="snip-code" id="snip-${id}"></pre>
         ${snipRail(id)}
       </aside>`;
-  return `<section class="req${state.snipHidden.has(id) ? ' snip-off' : ''}" id="${id}">
+  return `<section class="req${state.snipOpen.has(id) ? '' : ' snip-off'}" id="${id}">
     <div class="resize-handle snip-handle" data-resize="snip"></div>
     <div class="req-main card">
       <div class="req-head"><span class="method big m-${esc(method)}">${esc(method)}</span><h2>${esc(item.name || '未命名请求')}</h2></div>
@@ -474,7 +474,7 @@ function renderNav(items) {
   return walk(items);
 }
 
-const state = { entries: [], inputs: new Map(), copyStore: {}, lang: 'curl', snipHidden: new Set() };
+const state = { entries: [], inputs: new Map(), copyStore: {}, lang: 'curl', snipOpen: new Set() };
 const SIZE_KEY = { sidebar: 'pbDocsSidebarW', snip: 'pbDocsSnipW' };
 const SIZE_VAR = { sidebar: '--sidebar-w', snip: '--snip-w' };
 const SIZE_RANGE = { sidebar: [200, 480], snip: [240, 560] };
@@ -522,10 +522,11 @@ function bindResizeHandles() {
 }
 
 function snipStoreKey() {
-  return 'pbDocsSnipHidden:' + (typeof docId === 'string' ? docId : 'preview');
+  return 'pbDocsSnipOpen:' + (typeof docId === 'string' ? docId : 'preview');
 }
 
-function loadSnipHidden(ids) {
+function loadSnipOpen(ids) {
+  localStorage.removeItem('pbDocsSnipHidden:' + (typeof docId === 'string' ? docId : 'preview'));
   try {
     const arr = JSON.parse(localStorage.getItem(snipStoreKey()) || '[]');
     return new Set((Array.isArray(arr) ? arr : []).filter(id => ids.has(id)));
@@ -535,9 +536,9 @@ function loadSnipHidden(ids) {
 function toggleSnip(id) {
   const section = document.getElementById(id);
   if (!section) return;
-  if (section.classList.toggle('snip-off')) state.snipHidden.add(id);
-  else state.snipHidden.delete(id);
-  localStorage.setItem(snipStoreKey(), JSON.stringify([...state.snipHidden]));
+  if (section.classList.toggle('snip-off')) state.snipOpen.delete(id);
+  else state.snipOpen.add(id);
+  localStorage.setItem(snipStoreKey(), JSON.stringify([...state.snipOpen]));
 }
 
 function currentLang() {
@@ -660,7 +661,7 @@ function render(view) {
   const name = view.name || info.name || '接口文档';
   document.title = name + ' · postBaby';
   state.entries = flattenRequests(items, [], []);
-  state.snipHidden = loadSnipHidden(new Set(state.entries.map(en => en.id)));
+  state.snipOpen = loadSnipOpen(new Set(state.entries.map(en => en.id)));
   state.lang = currentLang();
   const langOptions = PbSnippets.languages
     .map(l => `<option value="${esc(l.id)}">${esc(l.label)}</option>`).join('');
