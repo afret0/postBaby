@@ -195,7 +195,6 @@ class AppDb extends _$AppDb {
   static const lastWorkspaceKey = 'lastWorkspace';
   static const lastRequestKeyPrefix = 'lastRequest:';
   static const activeEnvKeyPrefix = 'activeEnv:';
-  static const paneWidthSidebarKey = 'paneWidth:sidebar';
   static const paneWidthListKey = 'paneWidth:list';
   static const requestTimeoutSecKey = 'requestTimeoutSec';
   static const followRedirectsKey = 'followRedirects';

@@ -28,7 +28,6 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  double _sidebarWidth = 200;
   double _listWidth = 300;
   double _editorRatio = 0.52;
   bool _narrowDetail = false;
@@ -42,21 +41,16 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _loadPaneWidths() async {
-    final sidebar = double.tryParse(
-        await state.db.setting(AppDb.paneWidthSidebarKey));
     final list =
         double.tryParse(await state.db.setting(AppDb.paneWidthListKey));
-    if (mounted && (sidebar != null || list != null)) {
+    if (mounted && list != null) {
       setState(() {
-        _sidebarWidth = (sidebar ?? _sidebarWidth).clamp(160.0, 320.0);
-        _listWidth = (list ?? _listWidth).clamp(220.0, 480.0);
+        _listWidth = list.clamp(220.0, 480.0);
       });
     }
   }
 
   void _savePaneWidths() {
-    state.db.setSetting(
-        AppDb.paneWidthSidebarKey, '${_sidebarWidth.round()}');
     state.db.setSetting(AppDb.paneWidthListKey, '${_listWidth.round()}');
   }
 
@@ -87,15 +81,6 @@ class _HomePageState extends State<HomePage> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(width: _sidebarWidth, child: _sidebar(tokens)),
-        _dragHandle(
-          onDrag: (dx) {
-            setState(() {
-              _sidebarWidth = (_sidebarWidth + dx).clamp(160.0, 320.0);
-            });
-          },
-          onEnd: _savePaneWidths,
-        ),
         SizedBox(width: _listWidth, child: _requestList(tokens)),
         _dragHandle(
           onDrag: (dx) {
@@ -256,158 +241,93 @@ class _HomePageState extends State<HomePage> {
   Widget _workspaceSwitcher(PbTokens tokens) {
     final current =
         state.workspaces.where((w) => w.id == state.workspaceId);
-    return DropdownButtonHideUnderline(
-      child: DropdownButton<String>(
-        value: current.isEmpty ? null : current.first.id,
-        hint: Text('工作空间',
-            style: TextStyle(fontSize: 13, color: tokens.inkMuted)),
-        isDense: true,
-        borderRadius: BorderRadius.circular(radiusSm),
-        dropdownColor: tokens.surface,
-        style: TextStyle(fontSize: 13, color: tokens.ink),
-        items: [
-          for (final workspace in state.workspaces)
-            DropdownMenuItem(
-              value: workspace.id,
-              child: Text(workspace.name),
-            ),
-        ],
-        onChanged: (id) {
-          if (id != null) {
-            state.selectWorkspace(id);
-          }
-        },
-      ),
-    );
-  }
-
-  Widget _sidebar(PbTokens tokens) {
-    return Container(
-      color: tokens.surfaceAlt,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SectionLabel('工作空间'),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(horizontal: spaceSm),
-              children: [
-                for (final workspace in state.workspaces)
-                  _workspaceItem(workspace, tokens),
-              ],
+    final currentName = current.isEmpty ? null : current.first.name;
+    return PopupMenuButton<String>(
+      color: tokens.surface,
+      borderRadius: BorderRadius.circular(radiusSm),
+      position: PopupMenuPosition.under,
+      onSelected: (action) async {
+        if (action.startsWith('ws:')) {
+          state.selectWorkspace(action.substring(3));
+          return;
+        }
+        switch (action) {
+          case 'new':
+            final name = await promptText(context,
+                title: '新建工作空间', initial: 'New Workspace');
+            if (name != null && name.isNotEmpty) {
+              await state.createWorkspace(name);
+            }
+          case 'rename':
+            final name = await promptText(context,
+                title: '重命名工作空间', initial: currentName ?? '');
+            if (name != null && name.isNotEmpty) {
+              await state.renameWorkspace(state.workspaceId!, name);
+            }
+          case 'delete':
+            final ok = await confirmDanger(context,
+                title: '删除工作空间',
+                message:
+                    '删除「$currentName」及其全部集合、请求、环境？删除会同步到其它设备。');
+            if (ok) {
+              await state.deleteWorkspace(state.workspaceId!);
+            }
+        }
+      },
+      itemBuilder: (context) => [
+        for (final workspace in state.workspaces)
+          PopupMenuItem(
+            value: 'ws:${workspace.id}',
+            child: Text(
+              workspace.name,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: workspace.id == state.workspaceId
+                    ? FontWeight.w600
+                    : FontWeight.w400,
+                color: workspace.id == state.workspaceId
+                    ? tokens.accentText
+                    : tokens.ink,
+              ),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(spaceSm),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final name = await promptText(context,
-                        title: '新建工作空间', initial: 'New Workspace');
-                    if (name != null && name.isNotEmpty) {
-                      await state.createWorkspace(name);
-                    }
-                  },
-                  icon: const Icon(Icons.add, size: 15),
-                  label: const Text('新建空间',
-                      style: TextStyle(fontSize: 12)),
-                ),
-                const SizedBox(height: spaceXs),
-                OutlinedButton.icon(
-                  onPressed: _importCollection,
-                  icon: const Icon(Icons.file_download_outlined, size: 15),
-                  label: const Text('导入 Postman',
-                      style: TextStyle(fontSize: 12)),
-                ),
-              ],
-            ),
+        if (state.workspaces.isNotEmpty) const PopupMenuDivider(),
+        const PopupMenuItem(
+          value: 'new',
+          child: Text('新建空间…', style: TextStyle(fontSize: 12.5)),
+        ),
+        if (current.isNotEmpty) ...[
+          const PopupMenuItem(
+            value: 'rename',
+            child: Text('重命名当前空间', style: TextStyle(fontSize: 12.5)),
+          ),
+          PopupMenuItem(
+            value: 'delete',
+            child: Text('删除当前空间',
+                style: TextStyle(fontSize: 12.5, color: tokens.danger)),
           ),
         ],
-      ),
-    );
-  }
-
-  Widget _workspaceItem(Workspace workspace, PbTokens tokens) {
-    final selected = workspace.id == state.workspaceId;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
-      child: Material(
-        color: selected ? tokens.accentSoft : Colors.transparent,
-        borderRadius: BorderRadius.circular(radiusSm),
-        child: InkWell(
-          onTap: () => state.selectWorkspace(workspace.id),
-          borderRadius: BorderRadius.circular(radiusSm),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-                horizontal: spaceSm, vertical: spaceSm),
-            child: Row(
-              children: [
-                Container(
-                  width: 3,
-                  height: 16,
-                  margin: const EdgeInsets.only(right: spaceSm),
-                  decoration: BoxDecoration(
-                    color: selected ? tokens.accent : Colors.transparent,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            horizontal: spaceXs, vertical: spaceXs + 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: Text(
+                currentName ?? '工作空间',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13,
+                  color:
+                      currentName == null ? tokens.inkMuted : tokens.ink,
                 ),
-                Expanded(
-                  child: Text(
-                    workspace.name,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: selected
-                          ? FontWeight.w600
-                          : FontWeight.w400,
-                      color: selected
-                          ? tokens.accentText
-                          : tokens.ink,
-                    ),
-                  ),
-                ),
-                PopupMenuButton<String>(
-                  icon: Icon(Icons.more_horiz,
-                      size: 16, color: tokens.inkFaint),
-                  splashRadius: 14,
-                  padding: EdgeInsets.zero,
-                  color: tokens.surface,
-                  onSelected: (action) async {
-                    switch (action) {
-                      case 'rename':
-                        final name = await promptText(context,
-                            title: '重命名工作空间',
-                            initial: workspace.name);
-                        if (name != null && name.isNotEmpty) {
-                          await state.renameWorkspace(workspace.id, name);
-                        }
-                      case 'delete':
-                        final ok = await confirmDanger(context,
-                            title: '删除工作空间',
-                            message:
-                                '删除「${workspace.name}」及其全部集合、请求、环境？删除会同步到其它设备。');
-                        if (ok) {
-                          await state.deleteWorkspace(workspace.id);
-                        }
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    const PopupMenuItem(
-                        value: 'rename',
-                        child: Text('重命名',
-                            style: TextStyle(fontSize: 12.5))),
-                    PopupMenuItem(
-                        value: 'delete',
-                        child: Text('删除',
-                            style: TextStyle(
-                                fontSize: 12.5, color: tokens.danger))),
-                  ],
-                ),
-              ],
+              ),
             ),
-          ),
+            Icon(Icons.arrow_drop_down, size: 16, color: tokens.inkFaint),
+          ],
         ),
       ),
     );
@@ -430,6 +350,11 @@ class _HomePageState extends State<HomePage> {
                         fontWeight: FontWeight.w600,
                         color: tokens.inkMuted)),
                 const Spacer(),
+                PbIconButton(
+                  icon: Icons.file_download_outlined,
+                  tooltip: '导入 Postman',
+                  onPressed: _importCollection,
+                ),
                 PbIconButton(
                   icon: Icons.create_new_folder_outlined,
                   tooltip: '新建集合',
