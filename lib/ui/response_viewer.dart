@@ -232,7 +232,7 @@ class _ResponseViewerState extends State<ResponseViewer>
           const Spacer(),
           _examplesLink(tokens),
           PbIconButton(
-            icon: Icons.save_alt,
+            icon: Icons.save_outlined,
             tooltip: '存为示例',
             onPressed: _saveExample,
           ),
@@ -438,7 +438,7 @@ class _ResponseViewerState extends State<ResponseViewer>
               _examplesLink(tokens),
               if (ok)
                 PbIconButton(
-                  icon: Icons.save_alt,
+                  icon: Icons.save_outlined,
                   tooltip: '存为示例',
                   onPressed: _saveExample,
                 ),
