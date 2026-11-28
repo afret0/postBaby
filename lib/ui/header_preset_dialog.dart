@@ -44,7 +44,11 @@ class _HeaderPresetDialogState extends State<_HeaderPresetDialog> {
     final presets = [
       for (final row in _rows)
         if (row.key.text.trim().isNotEmpty)
-          KvEntry(key: row.key.text.trim(), value: row.value.text),
+          HeaderPreset(
+            name: row.name.text.trim(),
+            key: row.key.text.trim(),
+            value: row.value.text,
+          ),
     ];
     await widget.state.saveHeaderPresets(presets);
     if (mounted) {
@@ -60,7 +64,7 @@ class _HeaderPresetDialogState extends State<_HeaderPresetDialog> {
       title: Text('Header 预设',
           style: TextStyle(fontSize: textName, color: tokens.ink)),
       content: SizedBox(
-        width: 520,
+        width: 640,
         height: 420,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -81,13 +85,24 @@ class _HeaderPresetDialogState extends State<_HeaderPresetDialog> {
                               children: [
                                 Expanded(
                                   flex: 2,
+                                  child: _field(
+                                      _rows[i].name, '展示名（可空）', tokens,
+                                      mono: false),
+                                ),
+                                const SizedBox(width: spaceSm),
+                                Expanded(
+                                  flex: 2,
                                   child: _field(_rows[i].key, 'Key', tokens),
                                 ),
                                 const SizedBox(width: spaceSm),
                                 Expanded(
                                   flex: 3,
-                                  child: _field(
-                                      _rows[i].value, 'Value（可空）', tokens),
+                                  child: PbVarHover(
+                                    controller: _rows[i].value,
+                                    varsOf: widget.state.effectiveVars,
+                                    child: _field(
+                                        _rows[i].value, 'Value（可空）', tokens),
+                                  ),
                                 ),
                                 PbIconButton(
                                   icon: Icons.close,
@@ -115,7 +130,7 @@ class _HeaderPresetDialogState extends State<_HeaderPresetDialog> {
                 backgroundColor: tokens.surface,
                 onPressed: () {
                   setState(() {
-                    _rows.add(_PresetRow.of(KvEntry(key: '')));
+                    _rows.add(_PresetRow.of(HeaderPreset(key: '')));
                   });
                 },
               ),
@@ -138,12 +153,13 @@ class _HeaderPresetDialogState extends State<_HeaderPresetDialog> {
   }
 
   Widget _field(
-      TextEditingController controller, String hint, PbTokens tokens) {
+      TextEditingController controller, String hint, PbTokens tokens,
+      {bool mono = true}) {
     return TextField(
       controller: controller,
       style: TextStyle(
-        fontFamily: monoFamily,
-        fontFamilyFallback: cjkMonoFallback,
+        fontFamily: mono ? monoFamily : miSansFamily,
+        fontFamilyFallback: mono ? cjkMonoFallback : cjkSansFallback,
         fontSize: textMono,
         color: tokens.ink,
       ),
@@ -167,17 +183,20 @@ class _HeaderPresetDialogState extends State<_HeaderPresetDialog> {
 }
 
 class _PresetRow {
-  _PresetRow({required this.key, required this.value});
+  _PresetRow({required this.name, required this.key, required this.value});
 
-  factory _PresetRow.of(KvEntry preset) => _PresetRow(
+  factory _PresetRow.of(HeaderPreset preset) => _PresetRow(
+        name: TextEditingController(text: preset.name),
         key: TextEditingController(text: preset.key),
         value: PbVarEditingController(text: preset.value),
       );
 
+  final TextEditingController name;
   final TextEditingController key;
   final PbVarEditingController value;
 
   void dispose() {
+    name.dispose();
     key.dispose();
     value.dispose();
   }

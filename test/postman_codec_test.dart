@@ -5,6 +5,133 @@ import 'package:postbaby/data/app_db.dart';
 import 'package:postbaby/postman/postman_codec.dart';
 
 void main() {
+  group('response examples', () {
+    const now = 1700000000000;
+    Collection col() => Collection(
+        id: 'c1',
+        workspaceId: 'w1',
+        name: 'Demo',
+        description: '',
+        sortKey: 0,
+        createAt: now,
+        updateAt: now);
+    Request reqWith(List<RequestExample> examples) => Request(
+        id: 'r1',
+        collectionId: 'c1',
+        name: 'Q',
+        method: 'POST',
+        url: 'https://a/q',
+        headers: '[]',
+        params: '[]',
+        bodyMode: 'json',
+        body: '{}',
+        description: '',
+        examples: RequestExample.listToJson(examples),
+        folderPath: '[]',
+        sortKey: 0,
+        createAt: now,
+        updateAt: now);
+    final example = RequestExample(
+        id: 'e1',
+        name: '成功',
+        status: 200,
+        statusText: 'OK',
+        headers: [
+          {'key': 'Content-Type', 'value': 'application/json'},
+        ],
+        body: '{"code":1}',
+        createAt: now,
+        updateAt: now);
+
+    test('export maps examples to v2.1 response[]', () {
+      final exported =
+          PostmanCodec.exportCollection(col(), [reqWith([example])]);
+      final item = (exported['item'] as List).single as Map<String, dynamic>;
+      final r = (item['response'] as List).single as Map<String, dynamic>;
+      expect(r['name'], '成功');
+      expect(r['code'], 200);
+      expect(r['status'], 'OK');
+      expect(r['header'], [
+        {'key': 'Content-Type', 'value': 'application/json'},
+      ]);
+      expect(r['body'], '{"code":1}');
+    });
+
+    test('no examples exports empty response list', () {
+      final exported = PostmanCodec.exportCollection(col(), [reqWith([])]);
+      final item = (exported['item'] as List).single as Map<String, dynamic>;
+      expect(item['response'], isEmpty);
+    });
+
+    test('import reads response[] into examples', () {
+      final json = {
+        'info': {'name': 'D', 'schema': PostmanCodec.collectionSchema},
+        'item': [
+          {
+            'name': 'Q',
+            'request': {'method': 'GET', 'url': 'https://a/q'},
+            'response': [
+              {
+                'name': '模拟成功',
+                'code': 200,
+                'status': 'OK',
+                'header': [
+                  {'key': 'X', 'value': '1'},
+                ],
+                'body': '{"ok":true}',
+              },
+            ],
+          },
+        ],
+      };
+      final imported = PostmanCodec.importCollection(json, now)!;
+      final examples =
+          RequestExample.listFromJson(imported.requests.single.examples);
+      expect(examples.single.name, '模拟成功');
+      expect(examples.single.status, 200);
+      expect(examples.single.statusText, 'OK');
+      expect(examples.single.headers, [
+        {'key': 'X', 'value': '1'},
+      ]);
+      expect(examples.single.body, '{"ok":true}');
+    });
+
+    test('export then import roundtrips example content', () {
+      final exported =
+          PostmanCodec.exportCollection(col(), [reqWith([example])]);
+      final imported = PostmanCodec.importCollection(exported, now)!;
+      final back =
+          RequestExample.listFromJson(imported.requests.single.examples)
+              .single;
+      expect(back.name, example.name);
+      expect(back.status, example.status);
+      expect(back.statusText, example.statusText);
+      expect(back.headers, example.headers);
+      expect(back.body, example.body);
+    });
+
+    test('import caps examples at maxPerRequest', () {
+      final json = {
+        'info': {'name': 'D', 'schema': PostmanCodec.collectionSchema},
+        'item': [
+          {
+            'name': 'Q',
+            'request': {'method': 'GET', 'url': 'https://a/q'},
+            'response': [
+              for (var i = 0; i < RequestExample.maxPerRequest + 5; i++)
+                {'name': 'e$i', 'code': 200, 'body': '$i'},
+            ],
+          },
+        ],
+      };
+      final imported = PostmanCodec.importCollection(json, now)!;
+      final examples =
+          RequestExample.listFromJson(imported.requests.single.examples);
+      expect(examples.length, RequestExample.maxPerRequest);
+      expect(examples.last.name, 'e${RequestExample.maxPerRequest - 1}');
+    });
+  });
+
   group('postman codec roundtrip', () {
     test('export then import preserves requests', () {
       const now = 1700000000000;
@@ -31,6 +158,7 @@ void main() {
         bodyMode: 'json',
         body: '{"name": "a"}',
         description: 'create',
+        examples: '[]',
         folderPath: '[]',
         sortKey: 0,
         createAt: now,
@@ -79,6 +207,7 @@ void main() {
         bodyMode: 'grpc',
         body: '{"service":"demo.Svc","method":"Call"}',
         description: '',
+        examples: '[]',
         folderPath: '[]',
         sortKey: 0,
         createAt: now,
@@ -157,6 +286,7 @@ void main() {
             bodyMode: 'none',
             body: '',
             description: '',
+            examples: '[]',
             folderPath: folderPath,
             sortKey: order,
             createAt: now,

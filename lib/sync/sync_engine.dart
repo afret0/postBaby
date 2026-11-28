@@ -318,6 +318,7 @@ class SyncEngine extends ChangeNotifier {
     'bodyMode',
     'body',
     'description',
+    'examples',
   ];
 
   Map<String, dynamic> _stripPayload(Map<String, dynamic> json) {
@@ -376,6 +377,7 @@ class SyncEngine extends ChangeNotifier {
         'bodyMode': r.bodyMode,
         'body': r.body,
         'description': r.description,
+        'examples': RequestExample.listFromJson(r.examples),
       };
 
   Map<String, dynamic> _requestFullJson(
@@ -387,6 +389,7 @@ class SyncEngine extends ChangeNotifier {
         'bodyMode': r.bodyMode,
         'body': r.body,
         'description': r.description,
+        'examples': r.examples,
       };
 
   Map<String, dynamic> _environmentJson(
@@ -707,6 +710,7 @@ class SyncEngine extends ChangeNotifier {
           'bodyMode': row.bodyMode,
           'body': row.body,
           'description': row.description,
+          'examples': row.examples,
         });
         if (localTomb != null) {
           await db.removeTombstone(entry.id);
@@ -731,6 +735,7 @@ class SyncEngine extends ChangeNotifier {
         'bodyMode': remoteRow.bodyMode,
         'body': remoteRow.body,
         'description': remoteRow.description,
+        'examples': remoteRow.examples,
       };
       if (_samePayload(fullLocal, fullRemote)) {
         await db.setSyncState(entry.id, AppDb.kindRequest, fullLocal);
@@ -770,6 +775,7 @@ class SyncEngine extends ChangeNotifier {
           bodyMode: resolvedRow.bodyMode,
           body: merged,
           description: resolvedRow.description,
+          examples: resolvedRow.examples,
           folderPath: resolvedMeta['folderPath'] as String? ?? '[]',
           sortKey: resolvedMeta['sortKey'] as int?,
           createAt: local.createAt,
@@ -784,6 +790,7 @@ class SyncEngine extends ChangeNotifier {
           'bodyMode': mergedRow.bodyMode,
           'body': merged,
           'description': mergedRow.description,
+          'examples': mergedRow.examples,
         });
         _stats.changedLocal = true;
         developer.log(
@@ -799,6 +806,7 @@ class SyncEngine extends ChangeNotifier {
           'bodyMode': remoteRow.bodyMode,
           'body': remoteRow.body,
           'description': remoteRow.description,
+          'examples': remoteRow.examples,
         },
         'localUpdateAt': local.updateAt,
         'segments': [
@@ -881,7 +889,8 @@ class SyncEngine extends ChangeNotifier {
       (base['params'] as String? ?? '[]') != local.params ||
       (base['bodyMode'] as String? ?? 'none') != local.bodyMode ||
       (base['body'] as String? ?? '') != local.body ||
-      (base['description'] as String? ?? '') != local.description;
+      (base['description'] as String? ?? '') != local.description ||
+      (base['examples'] as String? ?? '[]') != local.examples;
 
   Request _requestRowFromJson(
       Map<String, dynamic> meta, Map<String, dynamic> payload) {
@@ -898,6 +907,7 @@ class SyncEngine extends ChangeNotifier {
       bodyMode: payload['bodyMode'] as String? ?? 'none',
       body: payload['body'] as String? ?? '',
       description: payload['description'] as String? ?? '',
+      examples: rawList(payload['examples']),
       folderPath: rawList(meta['folderPath']),
       sortKey: meta['sortKey'] as int?,
       createAt: _asInt(meta['createAt']),
@@ -1211,6 +1221,9 @@ class SyncEngine extends ChangeNotifier {
         description: useRemoteMeta
             ? remotePayload['description'] as String? ?? ''
             : local.description,
+        examples: useRemoteMeta
+            ? jsonEncode(remotePayload['examples'] ?? [])
+            : local.examples,
         folderPath: useRemoteMeta
             ? meta!['folderPath'] as String? ?? '[]'
             : local.folderPath,
@@ -1227,6 +1240,7 @@ class SyncEngine extends ChangeNotifier {
         'bodyMode': remoteRow.bodyMode,
         'body': remoteRow.body,
         'description': remoteRow.description,
+        'examples': remoteRow.examples,
       });
       await db.removeConflict(id);
       developer.log(
@@ -1316,6 +1330,7 @@ class SyncEngine extends ChangeNotifier {
           'bodyMode': row.bodyMode,
           'body': row.body,
           'description': row.description,
+          'examples': row.examples,
         });
       }
       for (final entry in remote.environments.values) {

@@ -3,23 +3,28 @@ import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
 
 import '../data/app_db.dart';
+import '../data/bg_theme.dart';
 import '../state/app_state.dart';
+import '../state/bg_state.dart';
 import '../sync/server_store.dart';
 import '../sync/sync_engine.dart';
+import 'shell_background.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-Future<void> showSettings(BuildContext context, AppState state) {
+Future<void> showSettings(BuildContext context, AppState state,
+    {BgState? bg}) {
   return showDialog<void>(
     context: context,
-    builder: (context) => _SettingsDialog(state: state),
+    builder: (context) => _SettingsDialog(state: state, bg: bg),
   );
 }
 
 class _SettingsDialog extends StatefulWidget {
-  const _SettingsDialog({required this.state});
+  const _SettingsDialog({required this.state, this.bg});
 
   final AppState state;
+  final BgState? bg;
 
   @override
   State<_SettingsDialog> createState() => _SettingsDialogState();
@@ -33,6 +38,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   AppState get state => widget.state;
   AppDb get db => state.db;
   SyncEngine get sync => state.sync;
+  BgState? get bg => widget.bg;
 
   @override
   void initState() {
@@ -134,6 +140,21 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       children: [
                         const SectionLabel('外观'),
                         _themeRow(tokens),
+                        if (bg != null) ...[
+                          _bgPickerRow(tokens,
+                              label: '背景主题',
+                              value: shellBgThemeOf(bg!.themeId)?.name ??
+                                  '不使用',
+                              onTap: _pickBgTheme),
+                          _bgPickerRow(tokens,
+                              label: '背景范围',
+                              value: _bgScopeLabel(),
+                              onTap: _pickBgScope),
+                          _bgPickerRow(tokens,
+                              label: '图案形状',
+                              value: _bgShapesLabel(),
+                              onTap: _pickBgShapes),
+                        ],
                         const SectionLabel('请求'),
                         _fieldRow(
                           label: '超时（秒）',
@@ -372,6 +393,258 @@ class _SettingsDialogState extends State<_SettingsDialog> {
           ),
         ],
       ),
+    );
+  }
+
+  String _bgScopeLabel() {
+    switch (bg!.scope) {
+      case BgState.bgScopeFull:
+        return '全部区域';
+      case BgState.bgScopeEmpty:
+        return '仅空态';
+      default:
+        return '集合栏';
+    }
+  }
+
+  String _bgShapesLabel() {
+    if (bg!.shapes.isEmpty) {
+      return '不使用';
+    }
+    if (bg!.shapes.length == shellBgShapeKinds.length) {
+      return '全部';
+    }
+    return '${bg!.shapes.length} 种';
+  }
+
+  Widget _bgPickerRow(PbTokens tokens,
+      {required String label,
+      required String value,
+      required VoidCallback onTap}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+          horizontal: spaceMd, vertical: spaceSm),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 180,
+            child: Text(label,
+                style: TextStyle(fontSize: 13, color: tokens.ink)),
+          ),
+          Text(value,
+              style:
+                  TextStyle(fontSize: 12.5, color: tokens.inkMuted)),
+          const SizedBox(width: spaceMd),
+          OutlinedButton(
+            onPressed: onTap,
+            child:
+                const Text('选择…', style: TextStyle(fontSize: 12.5)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _pickBgTheme() async {
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        final tokens = pbOf(context);
+        return AlertDialog(
+          backgroundColor: tokens.surface,
+          title:
+              const Text('背景主题', style: TextStyle(fontSize: 16)),
+          content: SizedBox(
+            width: 380,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _bgThemeOption(tokens, shellBgNone, '不使用', null),
+                  for (final theme in shellBgThemes)
+                    _bgThemeOption(tokens, theme.id, theme.name, theme),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    if (picked != null) {
+      await bg!.setTheme(picked);
+      if (mounted) {
+        setState(() {});
+      }
+    }
+  }
+
+  Widget _bgThemeOption(
+      PbTokens tokens, String id, String name, ShellBgTheme? theme) {
+    return InkWell(
+      mouseCursor: WidgetStateMouseCursor.clickable,
+      borderRadius: BorderRadius.circular(radiusSm),
+      onTap: () => Navigator.pop(context, id),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            horizontal: spaceSm, vertical: spaceSm),
+        child: Row(
+          children: [
+            Container(
+              width: 64,
+              height: 40,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: tokens.paper,
+                borderRadius: BorderRadius.circular(radiusSm),
+              ),
+              foregroundDecoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(radiusSm),
+                border: Border.all(color: tokens.hairline),
+              ),
+              child:
+                  theme == null ? null : ShellBackground(themeId: theme.id),
+            ),
+            const SizedBox(width: spaceMd),
+            Expanded(
+              child: Text(name,
+                  style:
+                      TextStyle(fontSize: textBody, color: tokens.ink)),
+            ),
+            if (bg!.themeId == id)
+              Icon(Icons.check, size: 18, color: tokens.accentText),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickBgScope() async {
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (context) {
+        final tokens = pbOf(context);
+        return AlertDialog(
+          backgroundColor: tokens.surface,
+          title:
+              const Text('背景范围', style: TextStyle(fontSize: 16)),
+          content: SizedBox(
+            width: 380,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final option in const [
+                  (BgState.bgScopePane, '集合栏',
+                      '集合栏间隙透出，编辑器与响应卡片保持实色'),
+                  (BgState.bgScopeFull, '全部区域',
+                      '含卡片在内全部透出，图案极淡不影响阅读'),
+                  (BgState.bgScopeEmpty, '仅空态',
+                      '仅未打开请求时的卡片区透出，其余全部实色'),
+                ])
+                  InkWell(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
+                    borderRadius: BorderRadius.circular(radiusSm),
+                    onTap: () => Navigator.pop(context, option.$1),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: spaceSm, vertical: spaceSm),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment:
+                                  CrossAxisAlignment.start,
+                              children: [
+                                Text(option.$2,
+                                    style: TextStyle(
+                                        fontSize: textBody,
+                                        color: tokens.ink)),
+                                Text(option.$3,
+                                    style: TextStyle(
+                                        fontSize: textSmall,
+                                        color: tokens.inkMuted)),
+                              ],
+                            ),
+                          ),
+                          if (bg!.scope == option.$1)
+                            Icon(Icons.check,
+                                size: 18, color: tokens.accentText),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (picked != null) {
+      await bg!.setScope(picked);
+      if (mounted) {
+        setState(() {});
+      }
+    }
+  }
+
+  Future<void> _pickBgShapes() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final tokens = pbOf(dialogContext);
+        return StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            backgroundColor: tokens.surface,
+            title: const Text('图案形状',
+                style: TextStyle(fontSize: 16)),
+            content: SizedBox(
+              width: 380,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '勾选背景里出现的形状；全不选为素纸底。',
+                      style: TextStyle(
+                          fontSize: textSmall,
+                          color: tokens.inkMuted),
+                    ),
+                    for (final kind in shellBgShapeKinds)
+                      CheckboxListTile(
+                        value: bg!.shapes.contains(kind.id),
+                        title: Text(kind.name,
+                            style: TextStyle(
+                                fontSize: textBody,
+                                color: tokens.ink)),
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity:
+                            ListTileControlAffinity.leading,
+                        activeColor: tokens.accent,
+                        mouseCursor: WidgetStateMouseCursor.clickable,
+                        onChanged: (checked) async {
+                          final next = bg!.shapes.toSet();
+                          if (checked == true) {
+                            next.add(kind.id);
+                          } else {
+                            next.remove(kind.id);
+                          }
+                          await bg!.setShapes(next);
+                          if (context.mounted) {
+                            setDialogState(() {});
+                          }
+                          if (mounted) {
+                            setState(() {});
+                          }
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 

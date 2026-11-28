@@ -79,6 +79,37 @@ class PostmanCodec {
     ];
   }
 
+  static String _examplesFromItem(Map item, int now) {
+    final responses = item['response'];
+    if (responses is! List || responses.isEmpty) {
+      return '[]';
+    }
+    final examples = <Map<String, dynamic>>[];
+    for (final r in responses.whereType<Map>()) {
+      if (examples.length >= RequestExample.maxPerRequest) {
+        developer.log(
+            'skip, 导入响应示例超过上限截断, item: ${item['name']}, total: ${responses.length}, max: ${RequestExample.maxPerRequest}');
+        break;
+      }
+      examples.add(RequestExample(
+        id: _uuid.v4(),
+        name: '${r['name'] ?? item['name'] ?? ''}',
+        status: num.tryParse('${r['code'] ?? 0}')?.toInt() ?? 0,
+        statusText: '${r['status'] ?? ''}',
+        headers: [
+          for (final h in (r['header'] as List? ?? []).whereType<Map>())
+            {'key': '${h['key'] ?? ''}', 'value': '${h['value'] ?? ''}'},
+        ],
+        body: '${r['body'] ?? ''}',
+        createAt: now,
+        updateAt: now,
+      ).toJson());
+    }
+    developer.log(
+        'done, 导入响应示例, item: ${item['name']}, count: ${examples.length}');
+    return jsonEncode(examples);
+  }
+
   static Request _requestFromItem(
       Map item, String collectionId, int now, int order,
       {List<String> folderPath = const []}) {
@@ -158,6 +189,7 @@ class PostmanCodec {
       bodyMode: bodyMode,
       body: body,
       description: description,
+      examples: _examplesFromItem(item, now),
       folderPath: jsonEncode(folderPath),
       sortKey: order,
       createAt: now,
@@ -297,7 +329,9 @@ class PostmanCodec {
       final enabledParams = params.where((p) => p.enabled).toList();
       var raw = r.url;
       if (uri != null && enabledParams.isNotEmpty) {
-        final merged = <String, List<String>>{...uri.queryParametersAll};
+        final merged = <String, List<String>>{
+          for (final e in uri.queryParametersAll.entries) e.key: [...e.value],
+        };
         for (final param in enabledParams) {
           merged.putIfAbsent(param.key, () => []).add(param.value);
         }
@@ -417,7 +451,16 @@ class PostmanCodec {
           if (bodyOf(r) != null) 'body': bodyOf(r),
           if (r.description.isNotEmpty) 'description': r.description,
         },
-        'response': [],
+        'response': [
+          for (final e in RequestExample.listFromJson(r.examples))
+            {
+              'name': e.name,
+              'code': e.status,
+              if (e.statusText.isNotEmpty) 'status': e.statusText,
+              'header': e.headers,
+              'body': e.body,
+            },
+        ],
       });
     }
     return {

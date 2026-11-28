@@ -459,9 +459,7 @@ class _RequestEditorState extends State<RequestEditor>
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 320),
               child: Text(
-                presets[i].value.isEmpty
-                    ? presets[i].key
-                    : '${presets[i].key}: ${presets[i].value}',
+                presets[i].menuLabel,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

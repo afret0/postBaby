@@ -27,19 +27,20 @@ func normalizeKV(items []kvItem) []kvItem {
 
 func (s *apiServer) handleManageRequest(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		ID             string   `json:"id"`
-		CollectionID   string   `json:"collectionId"`
-		CollectionName string   `json:"collectionName"`
-		WorkspaceID    string   `json:"workspaceId"`
-		WorkspaceName  string   `json:"workspaceName"`
-		Name           string   `json:"name"`
-		Method         string   `json:"method"`
-		URL            string   `json:"url"`
-		Headers        []kvItem `json:"headers"`
-		Params         []kvItem `json:"params"`
-		BodyMode       string   `json:"bodyMode"`
-		Body           string   `json:"body"`
-		Description    string   `json:"description"`
+		ID             string        `json:"id"`
+		CollectionID   string        `json:"collectionId"`
+		CollectionName string        `json:"collectionName"`
+		WorkspaceID    string        `json:"workspaceId"`
+		WorkspaceName  string        `json:"workspaceName"`
+		Name           string        `json:"name"`
+		Method         string        `json:"method"`
+		URL            string        `json:"url"`
+		Headers        []kvItem      `json:"headers"`
+		Params         []kvItem      `json:"params"`
+		BodyMode       string        `json:"bodyMode"`
+		Body           string        `json:"body"`
+		Description    string        `json:"description"`
+		Examples       []exampleItem `json:"examples"`
 	}
 	if err := readJSON(r, &body, int64(s.cfg.MaxBodyMB)<<20); err != nil || body.Name == "" {
 		writeErr(w, http.StatusBadRequest, "name required")
@@ -122,6 +123,11 @@ func (s *apiServer) handleManageRequest(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, "bodyMode must be none|json|raw|urlencoded|formdata|grpc")
 		return
 	}
+	if len(body.Examples) > exampleMaxPerRequest {
+		slog.Info("skip, 示例超过上限拒绝写入", "name", body.Name, "count", len(body.Examples), "max", exampleMaxPerRequest)
+		writeErr(w, http.StatusBadRequest, "at most 20 examples per request")
+		return
+	}
 	found := false
 	for i := range m.Requests {
 		if m.Requests[i].ID == id {
@@ -150,6 +156,7 @@ func (s *apiServer) handleManageRequest(w http.ResponseWriter, r *http.Request) 
 		BodyMode:    bodyMode,
 		Body:        body.Body,
 		Description: body.Description,
+		Examples:    normalizeExamples(body.Examples, body.Name, now),
 	}
 	payloadRaw, err := json.Marshal(payload)
 	if err != nil {
@@ -169,7 +176,7 @@ func (s *apiServer) handleManageRequest(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, "save failed")
 		return
 	}
-	slog.Info("done, 管理接口写入请求", "id", id, "name", body.Name, "method", method, "created", !found)
+	slog.Info("done, 管理接口写入请求", "id", id, "name", body.Name, "method", method, "created", !found, "examples", len(payload.Examples))
 	writeJSON(w, http.StatusOK, map[string]any{"id": id, "collectionId": collectionID, "created": !found})
 }
 

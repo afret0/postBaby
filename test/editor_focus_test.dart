@@ -61,6 +61,7 @@ void main() {
     final colId = await db.createCollection(wsId, 'col');
     requestId = await db.createRequest(colId, name: 'req', url: 'https://a');
     state = AppState(db, engine);
+    state.docsAutoSync.dispose();
     await state.init();
     state.selectRequest(requestId);
   });

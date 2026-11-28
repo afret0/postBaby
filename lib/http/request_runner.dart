@@ -133,7 +133,9 @@ class RequestRunner {
     if (queryPairs.isNotEmpty) {
       final base = Uri.tryParse(resolvedUrl);
       if (base != null) {
-        final merged = <String, List<String>>{...base.queryParametersAll};
+        final merged = <String, List<String>>{
+          for (final e in base.queryParametersAll.entries) e.key: [...e.value],
+        };
         for (final pair in queryPairs) {
           merged.putIfAbsent(pair.key, () => []).add(pair.value);
         }

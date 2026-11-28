@@ -939,6 +939,18 @@ class $RequestsTable extends Requests with TableInfo<$RequestsTable, Request> {
     requiredDuringInsert: false,
     defaultValue: const Constant(''),
   );
+  static const VerificationMeta _examplesMeta = const VerificationMeta(
+    'examples',
+  );
+  @override
+  late final GeneratedColumn<String> examples = GeneratedColumn<String>(
+    'examples',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
   static const VerificationMeta _folderPathMeta = const VerificationMeta(
     'folderPath',
   );
@@ -996,6 +1008,7 @@ class $RequestsTable extends Requests with TableInfo<$RequestsTable, Request> {
     bodyMode,
     body,
     description,
+    examples,
     folderPath,
     sortKey,
     createAt,
@@ -1082,6 +1095,12 @@ class $RequestsTable extends Requests with TableInfo<$RequestsTable, Request> {
         ),
       );
     }
+    if (data.containsKey('examples')) {
+      context.handle(
+        _examplesMeta,
+        examples.isAcceptableOrUnknown(data['examples']!, _examplesMeta),
+      );
+    }
     if (data.containsKey('folder_path')) {
       context.handle(
         _folderPathMeta,
@@ -1159,6 +1178,10 @@ class $RequestsTable extends Requests with TableInfo<$RequestsTable, Request> {
         DriftSqlType.string,
         data['${effectivePrefix}description'],
       )!,
+      examples: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}examples'],
+      )!,
       folderPath: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}folder_path'],
@@ -1195,6 +1218,7 @@ class Request extends DataClass implements Insertable<Request> {
   final String bodyMode;
   final String body;
   final String description;
+  final String examples;
   final String folderPath;
   final int? sortKey;
   final int createAt;
@@ -1210,6 +1234,7 @@ class Request extends DataClass implements Insertable<Request> {
     required this.bodyMode,
     required this.body,
     required this.description,
+    required this.examples,
     required this.folderPath,
     this.sortKey,
     required this.createAt,
@@ -1228,6 +1253,7 @@ class Request extends DataClass implements Insertable<Request> {
     map['body_mode'] = Variable<String>(bodyMode);
     map['body'] = Variable<String>(body);
     map['description'] = Variable<String>(description);
+    map['examples'] = Variable<String>(examples);
     map['folder_path'] = Variable<String>(folderPath);
     if (!nullToAbsent || sortKey != null) {
       map['sort_key'] = Variable<int>(sortKey);
@@ -1249,6 +1275,7 @@ class Request extends DataClass implements Insertable<Request> {
       bodyMode: Value(bodyMode),
       body: Value(body),
       description: Value(description),
+      examples: Value(examples),
       folderPath: Value(folderPath),
       sortKey: sortKey == null && nullToAbsent
           ? const Value.absent()
@@ -1274,6 +1301,7 @@ class Request extends DataClass implements Insertable<Request> {
       bodyMode: serializer.fromJson<String>(json['bodyMode']),
       body: serializer.fromJson<String>(json['body']),
       description: serializer.fromJson<String>(json['description']),
+      examples: serializer.fromJson<String>(json['examples']),
       folderPath: serializer.fromJson<String>(json['folderPath']),
       sortKey: serializer.fromJson<int?>(json['sortKey']),
       createAt: serializer.fromJson<int>(json['createAt']),
@@ -1294,6 +1322,7 @@ class Request extends DataClass implements Insertable<Request> {
       'bodyMode': serializer.toJson<String>(bodyMode),
       'body': serializer.toJson<String>(body),
       'description': serializer.toJson<String>(description),
+      'examples': serializer.toJson<String>(examples),
       'folderPath': serializer.toJson<String>(folderPath),
       'sortKey': serializer.toJson<int?>(sortKey),
       'createAt': serializer.toJson<int>(createAt),
@@ -1312,6 +1341,7 @@ class Request extends DataClass implements Insertable<Request> {
     String? bodyMode,
     String? body,
     String? description,
+    String? examples,
     String? folderPath,
     Value<int?> sortKey = const Value.absent(),
     int? createAt,
@@ -1327,6 +1357,7 @@ class Request extends DataClass implements Insertable<Request> {
     bodyMode: bodyMode ?? this.bodyMode,
     body: body ?? this.body,
     description: description ?? this.description,
+    examples: examples ?? this.examples,
     folderPath: folderPath ?? this.folderPath,
     sortKey: sortKey.present ? sortKey.value : this.sortKey,
     createAt: createAt ?? this.createAt,
@@ -1348,6 +1379,7 @@ class Request extends DataClass implements Insertable<Request> {
       description: data.description.present
           ? data.description.value
           : this.description,
+      examples: data.examples.present ? data.examples.value : this.examples,
       folderPath: data.folderPath.present
           ? data.folderPath.value
           : this.folderPath,
@@ -1370,6 +1402,7 @@ class Request extends DataClass implements Insertable<Request> {
           ..write('bodyMode: $bodyMode, ')
           ..write('body: $body, ')
           ..write('description: $description, ')
+          ..write('examples: $examples, ')
           ..write('folderPath: $folderPath, ')
           ..write('sortKey: $sortKey, ')
           ..write('createAt: $createAt, ')
@@ -1390,6 +1423,7 @@ class Request extends DataClass implements Insertable<Request> {
     bodyMode,
     body,
     description,
+    examples,
     folderPath,
     sortKey,
     createAt,
@@ -1409,6 +1443,7 @@ class Request extends DataClass implements Insertable<Request> {
           other.bodyMode == this.bodyMode &&
           other.body == this.body &&
           other.description == this.description &&
+          other.examples == this.examples &&
           other.folderPath == this.folderPath &&
           other.sortKey == this.sortKey &&
           other.createAt == this.createAt &&
@@ -1426,6 +1461,7 @@ class RequestsCompanion extends UpdateCompanion<Request> {
   final Value<String> bodyMode;
   final Value<String> body;
   final Value<String> description;
+  final Value<String> examples;
   final Value<String> folderPath;
   final Value<int?> sortKey;
   final Value<int> createAt;
@@ -1442,6 +1478,7 @@ class RequestsCompanion extends UpdateCompanion<Request> {
     this.bodyMode = const Value.absent(),
     this.body = const Value.absent(),
     this.description = const Value.absent(),
+    this.examples = const Value.absent(),
     this.folderPath = const Value.absent(),
     this.sortKey = const Value.absent(),
     this.createAt = const Value.absent(),
@@ -1459,6 +1496,7 @@ class RequestsCompanion extends UpdateCompanion<Request> {
     this.bodyMode = const Value.absent(),
     this.body = const Value.absent(),
     this.description = const Value.absent(),
+    this.examples = const Value.absent(),
     this.folderPath = const Value.absent(),
     this.sortKey = const Value.absent(),
     required int createAt,
@@ -1480,6 +1518,7 @@ class RequestsCompanion extends UpdateCompanion<Request> {
     Expression<String>? bodyMode,
     Expression<String>? body,
     Expression<String>? description,
+    Expression<String>? examples,
     Expression<String>? folderPath,
     Expression<int>? sortKey,
     Expression<int>? createAt,
@@ -1497,6 +1536,7 @@ class RequestsCompanion extends UpdateCompanion<Request> {
       if (bodyMode != null) 'body_mode': bodyMode,
       if (body != null) 'body': body,
       if (description != null) 'description': description,
+      if (examples != null) 'examples': examples,
       if (folderPath != null) 'folder_path': folderPath,
       if (sortKey != null) 'sort_key': sortKey,
       if (createAt != null) 'create_at': createAt,
@@ -1516,6 +1556,7 @@ class RequestsCompanion extends UpdateCompanion<Request> {
     Value<String>? bodyMode,
     Value<String>? body,
     Value<String>? description,
+    Value<String>? examples,
     Value<String>? folderPath,
     Value<int?>? sortKey,
     Value<int>? createAt,
@@ -1533,6 +1574,7 @@ class RequestsCompanion extends UpdateCompanion<Request> {
       bodyMode: bodyMode ?? this.bodyMode,
       body: body ?? this.body,
       description: description ?? this.description,
+      examples: examples ?? this.examples,
       folderPath: folderPath ?? this.folderPath,
       sortKey: sortKey ?? this.sortKey,
       createAt: createAt ?? this.createAt,
@@ -1574,6 +1616,9 @@ class RequestsCompanion extends UpdateCompanion<Request> {
     if (description.present) {
       map['description'] = Variable<String>(description.value);
     }
+    if (examples.present) {
+      map['examples'] = Variable<String>(examples.value);
+    }
     if (folderPath.present) {
       map['folder_path'] = Variable<String>(folderPath.value);
     }
@@ -1605,6 +1650,7 @@ class RequestsCompanion extends UpdateCompanion<Request> {
           ..write('bodyMode: $bodyMode, ')
           ..write('body: $body, ')
           ..write('description: $description, ')
+          ..write('examples: $examples, ')
           ..write('folderPath: $folderPath, ')
           ..write('sortKey: $sortKey, ')
           ..write('createAt: $createAt, ')
@@ -4708,6 +4754,7 @@ typedef $$RequestsTableCreateCompanionBuilder = RequestsCompanion Function({
   Value<String> bodyMode,
   Value<String> body,
   Value<String> description,
+  Value<String> examples,
   Value<String> folderPath,
   Value<int?> sortKey,
   required int createAt,
@@ -4725,6 +4772,7 @@ typedef $$RequestsTableUpdateCompanionBuilder = RequestsCompanion Function({
   Value<String> bodyMode,
   Value<String> body,
   Value<String> description,
+  Value<String> examples,
   Value<String> folderPath,
   Value<int?> sortKey,
   Value<int> createAt,
@@ -4787,6 +4835,11 @@ class $$RequestsTableFilterComposer extends Composer<_$AppDb, $RequestsTable> {
 
   ColumnFilters<String> get description => $composableBuilder(
     column: $table.description,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get examples => $composableBuilder(
+    column: $table.examples,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4870,6 +4923,11 @@ class $$RequestsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get examples => $composableBuilder(
+    column: $table.examples,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get folderPath => $composableBuilder(
     column: $table.folderPath,
     builder: (column) => ColumnOrderings(column),
@@ -4934,6 +4992,9 @@ class $$RequestsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get examples =>
+      $composableBuilder(column: $table.examples, builder: (column) => column);
+
   GeneratedColumn<String> get folderPath => $composableBuilder(
     column: $table.folderPath,
     builder: (column) => column,
@@ -4987,6 +5048,7 @@ class $$RequestsTableTableManager
                 Value<String> bodyMode = const Value.absent(),
                 Value<String> body = const Value.absent(),
                 Value<String> description = const Value.absent(),
+                Value<String> examples = const Value.absent(),
                 Value<String> folderPath = const Value.absent(),
                 Value<int?> sortKey = const Value.absent(),
                 Value<int> createAt = const Value.absent(),
@@ -5003,6 +5065,7 @@ class $$RequestsTableTableManager
                 bodyMode: bodyMode,
                 body: body,
                 description: description,
+                examples: examples,
                 folderPath: folderPath,
                 sortKey: sortKey,
                 createAt: createAt,
@@ -5021,6 +5084,7 @@ class $$RequestsTableTableManager
                 Value<String> bodyMode = const Value.absent(),
                 Value<String> body = const Value.absent(),
                 Value<String> description = const Value.absent(),
+                Value<String> examples = const Value.absent(),
                 Value<String> folderPath = const Value.absent(),
                 Value<int?> sortKey = const Value.absent(),
                 required int createAt,
@@ -5037,6 +5101,7 @@ class $$RequestsTableTableManager
                 bodyMode: bodyMode,
                 body: body,
                 description: description,
+                examples: examples,
                 folderPath: folderPath,
                 sortKey: sortKey,
                 createAt: createAt,

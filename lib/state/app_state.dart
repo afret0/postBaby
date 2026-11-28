@@ -4,6 +4,7 @@ import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show ThemeMode;
+import 'package:uuid/uuid.dart';
 
 import '../data/app_db.dart';
 import '../grpc/grpc_runner.dart';
@@ -35,7 +36,7 @@ class AppState extends ChangeNotifier {
   List<Request> requests = [];
   List<Environment> environments = [];
   List<KvEntry> globals = [];
-  List<KvEntry> headerPresets = [];
+  List<HeaderPreset> headerPresets = [];
   Set<String> collapsedCollections = {};
   Set<String> collapsedFolders = {};
 
@@ -253,6 +254,123 @@ class AppState extends ChangeNotifier {
     if (_saveTimer?.isActive ?? false) {
       await saveOpenRequestNow();
     }
+  }
+
+  static const _uuid = Uuid();
+
+  List<RequestExample> openRequestExamples() {
+    final current = openRequest;
+    return current == null
+        ? []
+        : RequestExample.listFromJson(current.examples);
+  }
+
+  Future<void> _storeExamples(List<RequestExample> next) async {
+    await flushPendingSave();
+    final current = openRequest;
+    if (current == null) {
+      return;
+    }
+    openRequest =
+        current.copyWith(examples: RequestExample.listToJson(next));
+    await saveOpenRequestNow();
+  }
+
+  Future<void> saveResponseExample(String name) async {
+    final current = openRequest;
+    if (current == null) {
+      return;
+    }
+    final list = RequestExample.listFromJson(current.examples);
+    if (list.length >= RequestExample.maxPerRequest) {
+      developer.log(
+          'skip, 示例已达上限拒绝保存, requestId: ${current.id}, count: ${list.length}, max: ${RequestExample.maxPerRequest}');
+      showToast('示例最多 ${RequestExample.maxPerRequest} 条，请先删除旧示例');
+      return;
+    }
+    final now = db.clock();
+    RequestExample example;
+    if (current.method == 'GRPC') {
+      final grpc = lastGrpcResult;
+      if (grpc == null || !grpc.ok) {
+        developer.log('skip, 没有成功的 gRPC 响应可存示例, requestId: ${current.id}');
+        return;
+      }
+      example = RequestExample(
+        id: _uuid.v4(),
+        name: name,
+        status: grpc.code,
+        statusText: grpc.codeName,
+        headers: [
+          for (final h in grpc.headers) {'key': h.key, 'value': h.value},
+        ],
+        body: grpc.messagesText,
+        createAt: now,
+        updateAt: now,
+      );
+    } else {
+      final result = lastResult;
+      if (result == null || !result.ok) {
+        developer.log('skip, 没有成功的响应可存示例, requestId: ${current.id}');
+        return;
+      }
+      example = RequestExample(
+        id: _uuid.v4(),
+        name: name,
+        status: result.status,
+        statusText: result.statusText,
+        headers: [
+          for (final h in result.headers) {'key': h.key, 'value': h.value},
+        ],
+        body: result.bodyText,
+        createAt: now,
+        updateAt: now,
+      );
+    }
+    await _storeExamples([...list, example]);
+    developer.log(
+        'done, 响应已存为示例, requestId: ${current.id}, exampleId: ${example.id}, name: $name, status: ${example.status}');
+    showToast('已存为示例「$name」');
+  }
+
+  Future<void> renameResponseExample(String exampleId, String name) async {
+    final list = openRequestExamples();
+    final index = list.indexWhere((e) => e.id == exampleId);
+    if (index < 0) {
+      developer.log('skip, 示例不存在无法重命名, exampleId: $exampleId');
+      return;
+    }
+    list[index] = list[index].copyWith(name: name, updateAt: db.clock());
+    await _storeExamples(list);
+    developer.log('done, 示例已重命名, exampleId: $exampleId, name: $name');
+  }
+
+  Future<void> editResponseExampleBody(String exampleId, String body) async {
+    final list = openRequestExamples();
+    final index = list.indexWhere((e) => e.id == exampleId);
+    if (index < 0) {
+      developer.log('skip, 示例不存在无法编辑, exampleId: $exampleId');
+      return;
+    }
+    if (list[index].body == body) {
+      developer.log('skip, 示例 body 无变化不保存, exampleId: $exampleId');
+      return;
+    }
+    list[index] = list[index].copyWith(body: body, updateAt: db.clock());
+    await _storeExamples(list);
+    developer.log(
+        'done, 示例 body 已编辑, exampleId: $exampleId, length: ${body.length}');
+  }
+
+  Future<void> deleteResponseExample(String exampleId) async {
+    final list = openRequestExamples();
+    final next = list.where((e) => e.id != exampleId).toList();
+    if (next.length == list.length) {
+      developer.log('skip, 示例不存在无需删除, exampleId: $exampleId');
+      return;
+    }
+    await _storeExamples(next);
+    developer.log('done, 示例已删除, exampleId: $exampleId');
   }
 
   Future<void> createWorkspace(String name) async {
@@ -494,7 +612,7 @@ class AppState extends ChangeNotifier {
     developer.log('done, 切换激活环境, activeEnvId: ${id ?? '无'}');
   }
 
-  Future<void> saveHeaderPresets(List<KvEntry> presets) async {
+  Future<void> saveHeaderPresets(List<HeaderPreset> presets) async {
     final ws = workspaceId;
     if (ws == null) {
       return;
@@ -507,7 +625,7 @@ class AppState extends ChangeNotifier {
         'done, 保存 Header 预设, workspaceId: $ws, count: ${presets.length}');
   }
 
-  void applyHeaderPreset(KvEntry preset) {
+  void applyHeaderPreset(HeaderPreset preset) {
     final request = openRequest;
     if (request == null) {
       return;
@@ -849,8 +967,8 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _saveTimer?.cancel();
     _toastTimer?.cancel();
-    sync.removeListener(_onSyncChanged);
     docsAutoSync.dispose();
+    sync.removeListener(_onSyncChanged);
     runner.close();
     super.dispose();
   }

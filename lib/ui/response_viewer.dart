@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../grpc/grpc_runner.dart';
 import '../http/request_runner.dart';
 import '../state/app_state.dart';
+import 'examples_dialog.dart';
 import 'json_highlight.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -36,6 +37,44 @@ class _ResponseViewerState extends State<ResponseViewer>
 
   AppState get state => widget.state;
 
+  Future<void> _saveExample() async {
+    final request = state.openRequest;
+    if (request == null) {
+      return;
+    }
+    final name = await promptText(context,
+        title: '存为示例', initial: request.name, confirmLabel: '保存');
+    if (!mounted || name == null) {
+      return;
+    }
+    await state.saveResponseExample(name.isEmpty ? request.name : name);
+  }
+
+  Widget _examplesLink(PbTokens tokens) {
+    final count = state.openRequestExamples().length;
+    if (count == 0) {
+      return const SizedBox.shrink();
+    }
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: () => showExamples(context, state),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: spaceSm, vertical: spaceXs),
+          child: Text(
+            '示例 ($count)',
+            style: TextStyle(
+              fontSize: textCaption,
+              fontWeight: FontWeight.w600,
+              color: readableOn(tokens.accent, tokens.surface),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = pbOf(context);
@@ -60,23 +99,13 @@ class _ResponseViewerState extends State<ResponseViewer>
     if (state.openRequest?.method == 'GRPC') {
       final grpc = state.lastGrpcResult;
       if (grpc == null) {
-        return Center(
-          child: Text(
-            '发送请求后在这里查看响应',
-            style: TextStyle(color: tokens.inkFaint, fontSize: textBody),
-          ),
-        );
+        return _emptyPane(tokens);
       }
       return _grpcPane(grpc, tokens);
     }
     final result = state.lastResult;
     if (result == null) {
-      return Center(
-        child: Text(
-          '发送请求后在这里查看响应',
-          style: TextStyle(color: tokens.inkFaint, fontSize: textBody),
-        ),
-      );
+      return _emptyPane(tokens);
     }
     if (!result.ok) {
       return _errorPane(result.error ?? 'unknown error', result.elapsedMs);
@@ -119,6 +148,24 @@ class _ResponseViewerState extends State<ResponseViewer>
           ),
         ),
       ],
+    );
+  }
+
+  Widget _emptyPane(PbTokens tokens) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '发送请求后在这里查看响应',
+            style: TextStyle(color: tokens.inkFaint, fontSize: textBody),
+          ),
+          if (state.openRequestExamples().isNotEmpty) ...[
+            const SizedBox(height: spaceSm),
+            _examplesLink(tokens),
+          ],
+        ],
+      ),
     );
   }
 
@@ -183,6 +230,12 @@ class _ResponseViewerState extends State<ResponseViewer>
             MetaChip('${result.redirects} 次重定向'),
           ],
           const Spacer(),
+          _examplesLink(tokens),
+          PbIconButton(
+            icon: Icons.save_alt,
+            tooltip: '存为示例',
+            onPressed: _saveExample,
+          ),
           PbIconButton(
             icon: Icons.copy_outlined,
             tooltip: '复制响应体',
@@ -226,6 +279,7 @@ class _ResponseViewerState extends State<ResponseViewer>
                       fontWeight: FontWeight.w600,
                       color: tokens.danger)),
               const Spacer(),
+              _examplesLink(tokens),
               MetaChip('$elapsedMs ms'),
             ],
           ),
@@ -381,6 +435,13 @@ class _ResponseViewerState extends State<ResponseViewer>
               const SizedBox(width: spaceSm - 2),
               MetaChip('${grpc.messages.length} 条消息'),
               const Spacer(),
+              _examplesLink(tokens),
+              if (ok)
+                PbIconButton(
+                  icon: Icons.save_alt,
+                  tooltip: '存为示例',
+                  onPressed: _saveExample,
+                ),
               PbIconButton(
                 icon: Icons.copy_outlined,
                 tooltip: '复制响应',

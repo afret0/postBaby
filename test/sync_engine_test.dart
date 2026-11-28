@@ -98,6 +98,92 @@ void main() {
     return (wsId, colId, req);
   }
 
+  test('响应示例随请求文件同步到另一设备', () async {
+    final (_, colId, req) = await seedRequest(a);
+    final example = RequestExample(
+        id: 'e1',
+        name: '成功',
+        status: 200,
+        statusText: 'OK',
+        headers: [
+          {'key': 'Content-Type', 'value': 'application/json'},
+        ],
+        body: '{"code":1}',
+        createAt: Device.now,
+        updateAt: Device.now);
+    await a.db.saveRequest(req.copyWith(
+        examples: RequestExample.listToJson([example])));
+    await a.sync();
+    final payload = utf8.decode(store.files['requests/${req.id}.json']!);
+    expect(payload, contains('"examples"'));
+
+    await b.sync();
+    final pulled = (await b.db.requestsOf(colId)).single;
+    final list = RequestExample.listFromJson(pulled.examples);
+    expect(list.single.name, '成功');
+    expect(list.single.status, 200);
+    expect(list.single.statusText, 'OK');
+    expect(list.single.body, '{"code":1}');
+  });
+
+  test('示例编辑作为请求更新传播回首发设备', () async {
+    final (_, colId, req) = await seedRequest(a);
+    final example = RequestExample(
+        id: 'e1',
+        name: '成功',
+        status: 200,
+        body: '{"code":1}',
+        createAt: Device.now,
+        updateAt: Device.now);
+    await a.db.saveRequest(req.copyWith(
+        examples: RequestExample.listToJson([example])));
+    await a.sync();
+    await b.sync();
+
+    Device.now += 1000;
+    final bReq = (await b.db.requestsOf(colId)).single;
+    final list = RequestExample.listFromJson(bReq.examples);
+    list[0] = list[0].copyWith(name: '改名', updateAt: Device.now);
+    await b.db.saveRequest(
+        bReq.copyWith(examples: RequestExample.listToJson(list)));
+    await b.sync();
+    Device.now += 1000;
+    await a.sync();
+    final aReq = (await a.db.requestsOf(colId)).single;
+    expect(RequestExample.listFromJson(aReq.examples).single.name, '改名');
+  });
+
+  test('双端并发改示例按更新时间整体二选一', () async {
+    final (_, colId, req) = await seedRequest(a);
+    RequestExample ex(String id, String name) => RequestExample(
+        id: id,
+        name: name,
+        status: 200,
+        body: '{"v":1}',
+        createAt: Device.now,
+        updateAt: Device.now);
+    await a.db.saveRequest(
+        req.copyWith(examples: RequestExample.listToJson([ex('e1', '基线')])));
+    await a.sync();
+    await b.sync();
+
+    Device.now += 1000;
+    final aReq = (await a.db.requestsOf(colId)).single;
+    await a.db.saveRequest(aReq.copyWith(
+        examples: RequestExample.listToJson([ex('e1', '本地版')])));
+    Device.now += 1000;
+    final bReq = (await b.db.requestsOf(colId)).single;
+    await b.db.saveRequest(bReq.copyWith(
+        examples: RequestExample.listToJson([ex('e2', '远端版')])));
+    await b.sync();
+    await a.sync();
+    final merged = (await a.db.requestsOf(colId)).single;
+    final list = RequestExample.listFromJson(merged.examples);
+    expect(list.single.id, 'e2');
+    expect(list.single.name, '远端版');
+    expect(await a.db.conflictIds(), isEmpty);
+  });
+
   test('first upload then second device pulls everything', () async {
     final (wsId, colId, req) = await seedRequest(a);
     await a.db.saveRequest(

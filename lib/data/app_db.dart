@@ -42,6 +42,7 @@ class Requests extends Table {
   TextColumn get bodyMode => text().withDefault(const Constant('none'))();
   TextColumn get body => text().withDefault(const Constant(''))();
   TextColumn get description => text().withDefault(const Constant(''))();
+  TextColumn get examples => text().withDefault(const Constant('[]'))();
   TextColumn get folderPath => text().withDefault(const Constant('[]'))();
   IntColumn get sortKey => integer().nullable()();
   IntColumn get createAt => integer()();
@@ -194,8 +195,113 @@ class KvEntry {
       jsonEncode(entries.map((e) => e.toJson()).toList());
 }
 
+class RequestExample {
+  RequestExample({
+    required this.id,
+    required this.name,
+    this.status = 0,
+    this.statusText = '',
+    this.headers = const [],
+    this.body = '',
+    required this.createAt,
+    required this.updateAt,
+  });
+
+  factory RequestExample.fromJson(Map<String, dynamic> json) => RequestExample(
+        id: json['id'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        status: (json['status'] as num?)?.toInt() ?? 0,
+        statusText: json['statusText'] as String? ?? '',
+        headers: [
+          for (final h in (json['headers'] as List? ?? []).whereType<Map>())
+            {'key': '${h['key'] ?? ''}', 'value': '${h['value'] ?? ''}'},
+        ],
+        body: json['body'] as String? ?? '',
+        createAt: (json['createAt'] as num?)?.toInt() ?? 0,
+        updateAt: (json['updateAt'] as num?)?.toInt() ?? 0,
+      );
+
+  static const maxPerRequest = 20;
+
+  final String id;
+  final String name;
+  final int status;
+  final String statusText;
+  final List<Map<String, String>> headers;
+  final String body;
+  final int createAt;
+  final int updateAt;
+
+  RequestExample copyWith({String? name, String? body, int? updateAt}) =>
+      RequestExample(
+        id: id,
+        name: name ?? this.name,
+        status: status,
+        statusText: statusText,
+        headers: headers,
+        body: body ?? this.body,
+        createAt: createAt,
+        updateAt: updateAt ?? this.updateAt,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'status': status,
+        if (statusText.isNotEmpty) 'statusText': statusText,
+        'headers': headers,
+        'body': body,
+        'createAt': createAt,
+        'updateAt': updateAt,
+      };
+
+  static List<RequestExample> listFromJson(String raw) {
+    if (raw.isEmpty) {
+      return [];
+    }
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) {
+      return [];
+    }
+    return decoded
+        .whereType<Map<String, dynamic>>()
+        .map(RequestExample.fromJson)
+        .toList();
+  }
+
+  static String listToJson(List<RequestExample> examples) =>
+      jsonEncode(examples.map((e) => e.toJson()).toList());
+}
+
+class HeaderPreset {
+  HeaderPreset({this.name = '', required this.key, this.value = ''});
+
+  factory HeaderPreset.fromJson(Map<String, dynamic> json) => HeaderPreset(
+        name: json['name'] as String? ?? '',
+        key: json['key'] as String? ?? '',
+        value: json['value'] as String? ?? '',
+      );
+
+  final String name;
+  final String key;
+  final String value;
+
+  String get menuLabel {
+    if (name.isNotEmpty) {
+      return name;
+    }
+    return value.isEmpty ? key : '$key: $value';
+  }
+
+  Map<String, dynamic> toJson() => {
+        if (name.isNotEmpty) 'name': name,
+        'key': key,
+        'value': value,
+      };
+}
+
 class HeaderPresets {
-  static List<KvEntry> decode(String raw) {
+  static List<HeaderPreset> decode(String raw) {
     if (raw.isEmpty) {
       return [];
     }
@@ -205,19 +311,14 @@ class HeaderPresets {
     }
     return [
       for (final item in decoded.whereType<Map<String, dynamic>>())
-        KvEntry(
-          key: item['key'] as String? ?? '',
-          value: item['value'] as String? ?? '',
-        ),
+        HeaderPreset.fromJson(item),
     ];
   }
 
-  static String encode(List<KvEntry> presets) => jsonEncode([
-        for (final preset in presets)
-          {'key': preset.key, 'value': preset.value},
-      ]);
+  static String encode(List<HeaderPreset> presets) =>
+      jsonEncode(presets.map((preset) => preset.toJson()).toList());
 
-  static List<KvEntry> apply(List<KvEntry> headers, KvEntry preset) {
+  static List<KvEntry> apply(List<KvEntry> headers, HeaderPreset preset) {
     final index = headers.indexWhere((header) => header.key == preset.key);
     if (index < 0) {
       return [...headers, KvEntry(key: preset.key, value: preset.value)];
@@ -280,6 +381,7 @@ class AppDb extends _$AppDb {
   static const followRedirectsKey = 'followRedirects';
   static const docsServerUrlKey = 'docsServerUrl';
   static const docsServerTokenKey = 'docsServerToken';
+  static const docsPublishKeyPrefix = 'docsPublish:';
   static const tombstoneRetentionDaysKey = 'tombstoneRetentionDays';
   static const defaultTombstoneRetentionDays = 90;
   static const defaultRequestTimeoutSec = 30;
@@ -348,7 +450,7 @@ class AppDb extends _$AppDb {
       );
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -362,6 +464,9 @@ class AppDb extends _$AppDb {
           if (from < 3) {
             await m.addColumn(requests, requests.folderPath);
           }
+          if (from < 4) {
+            await m.addColumn(requests, requests.examples);
+          }
         },
       );
 
@@ -374,8 +479,6 @@ class AppDb extends _$AppDb {
   Future<void> setSetting(String key, String value) => into(settings)
       .insertOnConflictUpdate(SettingsCompanion(
           key: Value(key), value: Value(value)));
-
-  static const docsPublishKeyPrefix = 'docsPublish:';
 
   Future<Map<String, String>> settingsMap() async {
     final rows = await select(settings).get();
@@ -799,6 +902,7 @@ class AppDb extends _$AppDb {
         'bodyMode': r.bodyMode,
         'body': r.body,
         'description': r.description,
+        'examples': r.examples,
         'folderPath': r.folderPath,
         'sortKey': r.sortKey,
         'createAt': r.createAt,
@@ -1044,6 +1148,7 @@ class AppDb extends _$AppDb {
           bodyMode: Value(content['bodyMode'] as String? ?? 'none'),
           body: Value(content['body'] as String? ?? ''),
           description: Value(content['description'] as String? ?? ''),
+          examples: Value(content['examples'] as String? ?? '[]'),
           sortKey: Value(content['sortKey'] as int?),
           createAt: Value(content['createAt'] as int),
           updateAt: Value(now),

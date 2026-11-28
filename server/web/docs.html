@@ -13,6 +13,7 @@
   --accent-soft: #FFEDE5;
   --tok-key: #8250DF; --tok-str: #0A7B4E; --tok-num: #B45309; --tok-lit: #2563EB;
   --sidebar-w: 280px; --snip-w: 370px;
+  --ok: #0A7B4E; --bad: #B91C1C;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -21,6 +22,7 @@
     --hairline: #303036; --accent: #FF6C37; --accent-text: #FF9A6B;
     --accent-soft: #2E2118;
     --tok-key: #C4A5FF; --tok-str: #7CD9A8; --tok-num: #F0B36B; --tok-lit: #8AB8FF;
+    --ok: #7CD9A8; --bad: #F87171;
   }
 }
 * { box-sizing: border-box; margin: 0; }
@@ -164,6 +166,15 @@ td.d { color: var(--ink-muted); }
   background: var(--surface-alt); border: 1px solid var(--hairline); color: var(--ink-muted); margin-right: 6px;
 }
 .badge.hot { background: var(--accent-soft); color: var(--accent-text); border-color: transparent; }
+.badge.ok { color: var(--ok); }
+.badge.bad { color: var(--bad); }
+.resp-example { margin-top: 10px; }
+.resp-example + .resp-example { margin-top: 14px; }
+.resp-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.resp-name { font-size: 12.5px; color: var(--ink-muted); font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resp-headers { margin: 0 0 6px; }
+.resp-headers summary { cursor: pointer; font-size: 11.5px; color: var(--ink-faint); user-select: none; }
+.resp-headers table { margin-top: 6px; }
 
 .gate-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
 .gate { width: 360px; background: var(--surface); border: 1px solid var(--hairline); border-radius: 14px; padding: 28px; }
@@ -338,6 +349,38 @@ function grpcSection(req, copyStore, key) {
     ${messageHtml}`;
 }
 
+function responsesSection(item, id, copyStore) {
+  const list = (Array.isArray(item.response) ? item.response : []).filter(r => r && typeof r === 'object');
+  if (!list.length) return '';
+  let html = `<div class="sec">响应示例 (${list.length})</div>`;
+  list.forEach((r, i) => {
+    const key = `resp-${id}-${i}`;
+    const bodyRaw = typeof r.body === 'string' ? r.body : '';
+    const pretty = prettyJson(bodyRaw);
+    copyStore[key] = pretty.text;
+    const code = typeof r.code === 'number' ? r.code : parseInt(r.code, 10);
+    const status = typeof r.status === 'string' ? r.status : '';
+    const good = (code >= 200 && code < 300) || (code === 0 && status === 'OK');
+    const bad = code >= 400 || (code > 0 && code < 100);
+    const cls = good ? ' ok' : bad ? ' bad' : '';
+    const label = (isNaN(code) ? '' : String(code)) + (status ? ' ' + status : '');
+    const headers = (Array.isArray(r.header) ? r.header : []).filter(h => h && !h.disabled);
+    const headerTable = headers.length
+      ? '<table><tr><th>Key</th><th>Value</th></tr>' + headers.map(h => `<tr><td class="k">${vars(esc(h.key))}</td><td class="v">${vars(esc(h.value))}</td></tr>`).join('') + '</table>'
+      : '';
+    html += `<div class="resp-example">
+      <div class="resp-head">
+        ${label.trim() ? `<span class="badge${cls}">${esc(label.trim())}</span>` : ''}
+        <span class="resp-name">${esc(r.name || '示例 ' + (i + 1))}</span>
+        ${bodyRaw ? `<button class="copy-btn" data-copy="${key}">复制</button>` : ''}
+      </div>
+      ${headerTable ? `<details class="resp-headers"><summary>Headers (${headers.length})</summary>${headerTable}</details>` : ''}
+      ${bodyRaw ? `<pre class="code">${pretty.ok ? jsonHighlight(pretty.text) : vars(esc(pretty.text))}</pre>` : '<div class="desc" style="color:var(--ink-faint)">空响应体</div>'}
+    </div>`;
+  });
+  return html;
+}
+
 function renderSection(entry, copyStore, langOptions) {
   const { item, path, id } = entry;
   const req = requestOf(item);
@@ -376,6 +419,7 @@ function renderSection(entry, copyStore, langOptions) {
       <div class="req-detail">
         ${desc ? `<div class="sec">说明</div><div class="desc">${vars(esc(desc))}</div>` : ''}
         ${detail}
+        ${responsesSection(item, id, copyStore)}
       </div>
     </div>
     ${snippet}

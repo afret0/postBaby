@@ -13,6 +13,7 @@ Request _req(String id, String folderPath, int order) => Request(
       bodyMode: 'none',
       body: '',
       description: '',
+      examples: '[]',
       folderPath: folderPath,
       sortKey: order,
       createAt: 0,

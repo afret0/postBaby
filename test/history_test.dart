@@ -116,6 +116,35 @@ void main() {
       expect(content['url'], 'https://a');
       expect(content.containsKey('updateAt'), false);
     });
+
+    test('示例变更记入历史，回滚恢复旧示例', () async {
+      final s = await seedRequest();
+      now += 1000;
+      final example = RequestExample(
+          id: 'e1',
+          name: '成功',
+          status: 200,
+          body: '{"a":1}',
+          createAt: now,
+          updateAt: now);
+      await db.saveRequest((await reqRow(s.req)).copyWith(
+          examples: RequestExample.listToJson([example])));
+      final entries = await entriesOf(s.req);
+      expect(entries.first.op, AppDb.historyOpSave);
+      final content =
+          jsonDecode(entries.first.json) as Map<String, dynamic>;
+      expect(content['examples'], contains('"name":"成功"'));
+
+      now += 1000;
+      await db.saveRequest((await reqRow(s.req)).copyWith(examples: '[]'));
+      expect(RequestExample.listFromJson((await reqRow(s.req)).examples),
+          isEmpty);
+      now += 1000;
+      await db.restoreHistory(entries.first);
+      final restored = await reqRow(s.req);
+      expect(RequestExample.listFromJson(restored.examples).single.name,
+          '成功');
+    });
   });
 
   group('删除与恢复', () {

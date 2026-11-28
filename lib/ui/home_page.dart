@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../data/app_db.dart';
 import '../state/app_state.dart';
+import '../state/bg_state.dart';
 import 'code_snippet.dart';
 import 'conflict_dialog.dart';
 import 'env_manager.dart';
@@ -20,13 +21,15 @@ import 'request_editor.dart';
 import 'request_search.dart';
 import 'response_viewer.dart';
 import 'settings_dialog.dart';
+import 'shell_background.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.state});
+  const HomePage({super.key, required this.state, this.bg});
 
   final AppState state;
+  final BgState? bg;
 
   @override
   State<HomePage> createState() => _HomePageState();
@@ -41,6 +44,10 @@ class _HomePageState extends State<HomePage> {
   String _searchQuery = '';
 
   AppState get state => widget.state;
+
+  BgState? get bg => widget.bg;
+
+  bool get bgActive => bg?.active ?? false;
 
   @override
   void initState() {
@@ -97,24 +104,36 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final tokens = pbOf(context);
+    final body = LayoutBuilder(
+      builder: (context, constraints) {
+        final narrow = constraints.maxWidth < 760;
+        return Column(
+          children: [
+            _topBar(tokens),
+            Expanded(
+              child: narrow
+                  ? _narrowBody(tokens)
+                  : _wideBody(tokens, constraints.maxWidth),
+            ),
+            if (state.toast != null) _toastBar(tokens),
+          ],
+        );
+      },
+    );
     return Scaffold(
       backgroundColor: tokens.paper,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final narrow = constraints.maxWidth < 760;
-          return Column(
-            children: [
-              _topBar(tokens),
-              Expanded(
-                child: narrow
-                    ? _narrowBody(tokens)
-                    : _wideBody(tokens, constraints.maxWidth),
-              ),
-              if (state.toast != null) _toastBar(tokens),
-            ],
-          );
-        },
-      ),
+      body: bgActive
+          ? Stack(
+              fit: StackFit.expand,
+              children: [
+                Positioned.fill(
+                  child: ShellBackground(
+                      themeId: bg!.themeId, enabled: bg!.shapes),
+                ),
+                body,
+              ],
+            )
+          : body,
     );
   }
 
@@ -134,7 +153,7 @@ class _HomePageState extends State<HomePage> {
           },
           onEnd: _savePaneWidths,
         ),
-        Expanded(child: _detail(tokens, snugRight: snippetVisible)),
+        Expanded(child: _paneFill(_detail(tokens, snugRight: snippetVisible))),
         if (snippetVisible) ...[
           _dragHandle(
             key: const Key('snippetWidthHandle'),
@@ -145,11 +164,14 @@ class _HomePageState extends State<HomePage> {
             },
             onEnd: _saveSnippetWidth,
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(0, spaceXs, spaceMd, spaceMd),
-            child: SizedBox(
-              width: snippetWidth,
-              child: _panelCard(CodeSnippetPane(state: state), tokens),
+          _paneFill(
+            Padding(
+              padding:
+                  const EdgeInsets.fromLTRB(0, spaceXs, spaceMd, spaceMd),
+              child: SizedBox(
+                width: snippetWidth,
+                child: _panelCard(CodeSnippetPane(state: state), tokens),
+              ),
             ),
           ),
         ],
@@ -157,9 +179,16 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Widget _paneFill(Widget child) {
+    if (bg?.detailOpaque ?? true) {
+      return ColoredBox(color: pbOf(context).paper, child: child);
+    }
+    return child;
+  }
+
   Widget _narrowBody(PbTokens tokens) {
     if (_narrowDetail && state.openRequest != null) {
-      return Column(
+      return _paneFill(Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
@@ -185,7 +214,7 @@ class _HomePageState extends State<HomePage> {
           ),
           Expanded(child: _detail(tokens)),
         ],
-      );
+      ));
     }
     return _requestList(tokens);
   }
@@ -401,7 +430,7 @@ class _HomePageState extends State<HomePage> {
           PbIconButton(
             icon: Icons.settings_outlined,
             tooltip: '设置',
-            onPressed: () => showSettings(context, state),
+            onPressed: () => showSettings(context, state, bg: bg),
           ),
         ],
       ),
@@ -570,7 +599,7 @@ class _HomePageState extends State<HomePage> {
 
   Widget _requestList(PbTokens tokens) {
     return Container(
-      color: tokens.paper,
+      color: (bg?.listOpaque ?? true) ? tokens.paper : Colors.transparent,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1201,10 +1230,11 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _panelCard(Widget child, PbTokens tokens) {
+    final opaque = bg?.cardOpaque(state.openRequest != null) ?? true;
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: tokens.surface,
+        color: opaque ? tokens.surface : Colors.transparent,
         border: Border.all(color: tokens.hairline),
         borderRadius: BorderRadius.circular(radiusMd),
       ),

@@ -7,6 +7,7 @@ import 'package:window_manager/window_manager.dart';
 
 import 'data/app_db.dart';
 import 'state/app_state.dart';
+import 'state/bg_state.dart';
 import 'synthetic_paste.dart';
 import 'sync/sync_engine.dart';
 import 'ui/home_page.dart';
@@ -45,8 +46,10 @@ Future<void> main() async {
   await sync.init();
   final state = AppState(db, sync);
   await state.init();
+  final bg = BgState(db);
+  await bg.init();
   developer.log('done, postBaby 启动完成');
-  runApp(PbApp(state: state));
+  runApp(PbApp(state: state, bg: bg));
 }
 
 bool isDesktopPlatform() {
@@ -61,9 +64,10 @@ bool isDesktopPlatform() {
 }
 
 class PbApp extends StatefulWidget {
-  const PbApp({super.key, required this.state});
+  const PbApp({super.key, required this.state, this.bg});
 
   final AppState state;
+  final BgState? bg;
 
   @override
   State<PbApp> createState() => _PbAppState();
@@ -75,6 +79,7 @@ class _PbAppState extends State<PbApp> {
     super.initState();
     widget.state.addListener(_onChanged);
     widget.state.sync.addListener(_onChanged);
+    widget.bg?.addListener(_onChanged);
   }
 
   void _onChanged() {
@@ -87,6 +92,7 @@ class _PbAppState extends State<PbApp> {
   void dispose() {
     widget.state.removeListener(_onChanged);
     widget.state.sync.removeListener(_onChanged);
+    widget.bg?.removeListener(_onChanged);
     super.dispose();
   }
 
@@ -98,7 +104,7 @@ class _PbAppState extends State<PbApp> {
       theme: buildPbTheme(Brightness.light),
       darkTheme: buildPbTheme(Brightness.dark),
       themeMode: widget.state.themeMode,
-      home: HomePage(state: widget.state),
+      home: HomePage(state: widget.state, bg: widget.bg),
     );
   }
 }

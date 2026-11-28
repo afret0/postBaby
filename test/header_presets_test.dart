@@ -39,7 +39,7 @@ void main() {
         KvEntry(key: 'token', value: 'old'),
       ];
       final next =
-          HeaderPresets.apply(headers, KvEntry(key: '_uid', value: '2'));
+          HeaderPresets.apply(headers, HeaderPreset(key: '_uid', value: '2'));
       expect(next.length, 2);
       expect(next[0].value, '2');
       expect(next[0].enabled, isTrue);
@@ -49,8 +49,8 @@ void main() {
     });
 
     test('无同名新增一行且默认启用', () {
-      final next = HeaderPresets.apply(
-          [KvEntry(key: 'token', value: 'x')], KvEntry(key: '_uid', value: '2'));
+      final next = HeaderPresets.apply([KvEntry(key: 'token', value: 'x')],
+          HeaderPreset(key: '_uid', value: '2'));
       expect(next.length, 2);
       expect(next.last.key, '_uid');
       expect(next.last.value, '2');
@@ -60,8 +60,8 @@ void main() {
     });
 
     test('键大小写不同视为不同名，新增而非覆盖', () {
-      final next = HeaderPresets.apply(
-          [KvEntry(key: 'Token', value: 'x')], KvEntry(key: 'token', value: 'y'));
+      final next = HeaderPresets.apply([KvEntry(key: 'Token', value: 'x')],
+          HeaderPreset(key: 'token', value: 'y'));
       expect(next.length, 2);
       expect(next.first.value, 'x');
       expect(next.last.key, 'token');
@@ -71,42 +71,71 @@ void main() {
       final next = HeaderPresets.apply([
         KvEntry(key: '_uid', value: '1'),
         KvEntry(key: '_uid', value: '2'),
-      ], KvEntry(key: '_uid', value: '9'));
+      ], HeaderPreset(key: '_uid', value: '9'));
       expect(next.length, 2);
       expect(next[0].value, '9');
       expect(next[1].value, '2');
     });
 
     test('空值预设与空 headers', () {
-      final next = HeaderPresets.apply([], KvEntry(key: 'opId'));
+      final next = HeaderPresets.apply([], HeaderPreset(key: 'opId'));
       expect(next.single.key, 'opId');
       expect(next.single.value, '');
       expect(next.single.enabled, isTrue);
     });
+
+    test('value 的 {{var}} 占位符原样保留，发送时才解析', () {
+      final next = HeaderPresets.apply(
+          [], HeaderPreset(key: 'Authorization', value: 'Bearer {{token}}'));
+      expect(next.single.value, 'Bearer {{token}}');
+    });
   });
 
   group('HeaderPresets 编解码', () {
-    test('roundtrip 保留空值与顺序', () {
+    test('roundtrip 保留展示名、空值与顺序', () {
       final presets = [
-        KvEntry(key: '_uid', value: '1'),
-        KvEntry(key: 'token', value: '23456789'),
-        KvEntry(key: 'opId'),
+        HeaderPreset(name: '用户1', key: '_uid', value: '1'),
+        HeaderPreset(key: 'token', value: '23456789'),
+        HeaderPreset(key: 'opId'),
       ];
       final decoded = HeaderPresets.decode(HeaderPresets.encode(presets));
+      expect([for (final p in decoded) p.name], ['用户1', '', '']);
       expect([for (final p in decoded) p.key], ['_uid', 'token', 'opId']);
       expect([for (final p in decoded) p.value], ['1', '23456789', '']);
     });
 
-    test('encode 只写 key/value', () {
-      final raw = HeaderPresets.encode([KvEntry(key: '_uid', value: '1')]);
-      expect(jsonDecode(raw), [
-        {'key': '_uid', 'value': '1'}
+    test('encode 空展示名不写 name 字段', () {
+      final raw = HeaderPresets.encode([
+        HeaderPreset(key: '_uid', value: '1'),
+        HeaderPreset(name: '用户2', key: '_uid', value: '2'),
       ]);
+      expect(jsonDecode(raw), [
+        {'key': '_uid', 'value': '1'},
+        {'name': '用户2', 'key': '_uid', 'value': '2'},
+      ]);
+    });
+
+    test('decode 旧格式无 name 字段回退空展示名', () {
+      final decoded = HeaderPresets.decode('[{"key":"_uid","value":"1"}]');
+      expect(decoded.single.name, '');
+      expect(decoded.single.menuLabel, '_uid: 1');
     });
 
     test('decode 空串与非列表返回空', () {
       expect(HeaderPresets.decode(''), isEmpty);
       expect(HeaderPresets.decode('{}'), isEmpty);
+    });
+  });
+
+  group('menuLabel 显示口径', () {
+    test('展示名非空只显示展示名', () {
+      expect(HeaderPreset(name: '用户1', key: '_uid', value: '1').menuLabel,
+          '用户1');
+    });
+
+    test('展示名空维持 key: value，value 空只显示 key', () {
+      expect(HeaderPreset(key: '_uid', value: '1').menuLabel, '_uid: 1');
+      expect(HeaderPreset(key: 'opId').menuLabel, 'opId');
     });
   });
 
@@ -129,10 +158,10 @@ void main() {
 
     test('各工作空间各一份预设且随库持久化', () async {
       await state.selectWorkspace(ws1);
-      await state.saveHeaderPresets([KvEntry(key: '_uid', value: '1')]);
+      await state.saveHeaderPresets([HeaderPreset(key: '_uid', value: '1')]);
       await state.selectWorkspace(ws2);
       expect(state.headerPresets, isEmpty);
-      await state.saveHeaderPresets([KvEntry(key: 'token', value: 't2')]);
+      await state.saveHeaderPresets([HeaderPreset(key: 'token', value: 't2')]);
       await state.selectWorkspace(ws1);
       expect(state.headerPresets.single.key, '_uid');
       expect(state.headerPresets.single.value, '1');
@@ -148,7 +177,8 @@ void main() {
       final reqId = await db.createRequest(colId, name: 'R');
       await state.refreshAfterSync();
       state.selectRequest(reqId);
-      await state.saveHeaderPresets([KvEntry(key: '_uid', value: '1')]);
+      await state.saveHeaderPresets(
+          [HeaderPreset(name: '用户1', key: '_uid', value: '1')]);
       state.applyHeaderPreset(state.headerPresets.first);
       await state.flushPendingSave();
       final row = await (db.select(db.requests)
@@ -162,7 +192,7 @@ void main() {
 
     test('删除工作空间清理其预设', () async {
       await state.selectWorkspace(ws2);
-      await state.saveHeaderPresets([KvEntry(key: 'token', value: 'x')]);
+      await state.saveHeaderPresets([HeaderPreset(key: 'token', value: 'x')]);
       await state.deleteWorkspace(ws2);
       expect(await db.setting('${AppDb.headerPresetsKeyPrefix}$ws2'), '');
     });

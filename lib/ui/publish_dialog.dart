@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../data/app_db.dart';
 import '../publish/docs_auto_sync.dart';
 import '../publish/docs_client.dart';
+import '../publish/docs_preview.dart';
 import '../state/app_state.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -173,6 +174,46 @@ class _PublishDialogState extends State<_PublishDialog> {
     }
   }
 
+  Future<void> _preview() async {
+    if (_busy) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final collectionJson = state.exportCollectionJson(widget.collection.id);
+      if (collectionJson.isEmpty) {
+        throw Exception('collection is empty');
+      }
+      final trimmed = _docName.text.trim();
+      final path = await DocsPreview.generate(
+        name: trimmed.isEmpty ? widget.collection.name : trimmed,
+        collectionJson: collectionJson,
+        collectionId: widget.collection.id,
+      );
+      if (!mounted) {
+        return;
+      }
+      await DocsPreview.openFile(path);
+      if (!mounted) {
+        return;
+      }
+      setState(() => _busy = false);
+      state.showToast('预览已在浏览器打开');
+    } catch (e) {
+      developer.log('fail, 本地文档预览失败, err: $e');
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _error = '$e'.replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
   Future<void> _unpublish() async {
     final existing = _existing;
     if (existing == null || _busy) {
@@ -279,6 +320,11 @@ class _PublishDialogState extends State<_PublishDialog> {
         ),
       ),
       actions: [
+        TextButton(
+          onPressed: _busy ? null : _preview,
+          child: Text('预览文档',
+              style: TextStyle(fontSize: 12.5, color: tokens.accentText)),
+        ),
         if (_existing != null)
           TextButton(
             onPressed: _busy ? null : _unpublish,

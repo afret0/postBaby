@@ -69,11 +69,53 @@ type mManifest struct {
 }
 
 type requestPayload struct {
-	Headers     []kvItem `json:"headers"`
-	Params      []kvItem `json:"params"`
-	BodyMode    string   `json:"bodyMode"`
-	Body        string   `json:"body"`
-	Description string   `json:"description"`
+	Headers     []kvItem      `json:"headers"`
+	Params      []kvItem      `json:"params"`
+	BodyMode    string        `json:"bodyMode"`
+	Body        string        `json:"body"`
+	Description string        `json:"description"`
+	Examples    []exampleItem `json:"examples"`
+}
+
+const exampleMaxPerRequest = 20
+
+type exampleHeader struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+type exampleItem struct {
+	ID         string          `json:"id"`
+	Name       string          `json:"name"`
+	Status     int             `json:"status"`
+	StatusText string          `json:"statusText,omitempty"`
+	Headers    []exampleHeader `json:"headers"`
+	Body       string          `json:"body"`
+	CreateAt   int64           `json:"createAt"`
+	UpdateAt   int64           `json:"updateAt"`
+}
+
+func normalizeExamples(items []exampleItem, fallbackName string, now int64) []exampleItem {
+	out := make([]exampleItem, 0, len(items))
+	for _, item := range items {
+		if item.ID == "" {
+			item.ID = newID()
+		}
+		if item.Name == "" {
+			item.Name = fallbackName
+		}
+		if item.Headers == nil {
+			item.Headers = []exampleHeader{}
+		}
+		if item.CreateAt == 0 {
+			item.CreateAt = now
+		}
+		if item.UpdateAt == 0 {
+			item.UpdateAt = now
+		}
+		out = append(out, item)
+	}
+	return out
 }
 
 func (s *apiServer) loadManifest(r *http.Request) (*mManifest, error) {
