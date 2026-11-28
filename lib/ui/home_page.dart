@@ -45,7 +45,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
-    _loadPaneWidths();
+    _loadPaneSizes();
   }
 
   @override
@@ -54,7 +54,7 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
-  Future<void> _loadPaneWidths() async {
+  Future<void> _loadPaneSizes() async {
     final list =
         double.tryParse(await state.db.setting(AppDb.paneWidthListKey));
     if (mounted && list != null) {
@@ -69,6 +69,13 @@ class _HomePageState extends State<HomePage> {
         _snippetWidth = snippet.clamp(240.0, 560.0);
       });
     }
+    final ratio =
+        double.tryParse(await state.db.setting(AppDb.paneRatioEditorKey));
+    if (mounted && ratio != null) {
+      setState(() {
+        _editorRatio = ratio.clamp(0.25, 0.8);
+      });
+    }
   }
 
   void _savePaneWidths() {
@@ -80,6 +87,11 @@ class _HomePageState extends State<HomePage> {
     if (width != null) {
       state.db.setSetting(AppDb.snippetWidthKey, '${width.round()}');
     }
+  }
+
+  void _saveEditorRatio() {
+    state.db
+        .setSetting(AppDb.paneRatioEditorKey, _editorRatio.toStringAsFixed(4));
   }
 
   @override
@@ -1157,6 +1169,7 @@ class _HomePageState extends State<HomePage> {
                 child: _panelCard(RequestEditor(state: state), tokens),
               ),
               GestureDetector(
+                key: const Key('editorSplitHandle'),
                 behavior: HitTestBehavior.translucent,
                 onVerticalDragUpdate: (details) {
                   setState(() {
@@ -1166,6 +1179,7 @@ class _HomePageState extends State<HomePage> {
                         .clamp(0.25, 0.8);
                   });
                 },
+                onVerticalDragEnd: (_) => _saveEditorRatio(),
                 child: MouseRegion(
                   cursor: SystemMouseCursors.resizeRow,
                   child: SizedBox(
