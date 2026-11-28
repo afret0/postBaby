@@ -31,6 +31,7 @@ class AppState extends ChangeNotifier {
   List<Request> requests = [];
   List<Environment> environments = [];
   List<KvEntry> globals = [];
+  Set<String> collapsedCollections = {};
 
   String? workspaceId;
   String? collectionId;
@@ -125,6 +126,7 @@ class AppState extends ChangeNotifier {
       collections = [];
       requests = [];
       environments = [];
+      collapsedCollections = {};
       return;
     }
     collections = await db.collectionsOf(id);
@@ -132,6 +134,13 @@ class AppState extends ChangeNotifier {
       for (final collection in collections)
         ...await db.requestsOf(collection.id),
     ];
+    collapsedCollections = {
+      for (final collection in collections)
+        if (await db.setting(
+                '${AppDb.collapsedCollectionKeyPrefix}${collection.id}') ==
+            'true')
+          collection.id,
+    };
     environments = await db.environmentsOf(id);
     globals = await db.globalVars();
     final rememberedEnv =
@@ -272,6 +281,32 @@ class AppState extends ChangeNotifier {
     unawaited(sync.requestSync('collectionRenamed'));
   }
 
+  Future<void> toggleCollectionCollapsed(String id) async {
+    final collapsed = !collapsedCollections.contains(id);
+    if (collapsed) {
+      collapsedCollections.add(id);
+    } else {
+      collapsedCollections.remove(id);
+    }
+    await db.setSetting('${AppDb.collapsedCollectionKeyPrefix}$id',
+        collapsed ? 'true' : 'false');
+    notifyListeners();
+    developer.log('done, 集合折叠切换, id: $id, collapsed: $collapsed');
+  }
+
+  Future<void> moveCollection(String id, {required bool up}) async {
+    final moved = await db.reorderCollection(id, up: up);
+    if (!moved) {
+      return;
+    }
+    final ws = workspaceId;
+    if (ws != null) {
+      collections = await db.collectionsOf(ws);
+    }
+    notifyListeners();
+    unawaited(sync.requestSync('collectionReordered'));
+  }
+
   Future<void> deleteCollection(String id) async {
     await db.deleteCollection(id);
     final ws = workspaceId;
@@ -304,6 +339,29 @@ class AppState extends ChangeNotifier {
     }
     selectRequest(id);
     unawaited(sync.requestSync('requestCreated'));
+  }
+
+  Future<void> moveRequest(String id, {required bool up}) async {
+    await flushPendingSave();
+    final moved = await db.reorderRequest(id, up: up);
+    if (!moved) {
+      return;
+    }
+    final ws = workspaceId;
+    if (ws != null) {
+      requests = [
+        for (final collection in collections)
+          ...await db.requestsOf(collection.id),
+      ];
+    }
+    if (requestId != null) {
+      final current = requests.where((r) => r.id == requestId).toList();
+      if (current.isNotEmpty) {
+        openRequest = current.first;
+      }
+    }
+    notifyListeners();
+    unawaited(sync.requestSync('requestReordered'));
   }
 
   Future<void> deleteRequest(String id) async {

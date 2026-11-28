@@ -530,116 +530,180 @@ class _HomePageState extends State<HomePage> {
     if (_searchQuery.isNotEmpty && items.isEmpty) {
       return const SizedBox.shrink();
     }
+    final collapsed = _searchQuery.isEmpty &&
+        state.collapsedCollections.contains(collection.id);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(spaceSm, spaceSm, spaceXs, spaceXs),
-          child: Row(
-            children: [
-              Icon(Icons.folder_outlined,
-                  size: 15, color: tokens.inkFaint),
-              const SizedBox(width: spaceSm - 1),
-              Expanded(
-                child: Text(
-                  collection.name,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: textBody,
-                    fontWeight: FontWeight.w600,
-                    color: tokens.inkMuted,
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onSecondaryTapDown: (details) => _showCollectionMenu(
+                collection, details.globalPosition, tokens),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(radiusSm + 1),
+                    child: InkWell(
+                      mouseCursor: WidgetStateMouseCursor.clickable,
+                      borderRadius: BorderRadius.circular(radiusSm + 1),
+                      onTap: () =>
+                          state.toggleCollectionCollapsed(collection.id),
+                      child: Row(
+                        children: [
+                          Icon(
+                              collapsed
+                                  ? Icons.chevron_right
+                                  : Icons.expand_more,
+                              size: 15,
+                              color: tokens.inkFaint),
+                          const SizedBox(width: 2),
+                          Icon(Icons.folder_outlined,
+                              size: 15, color: tokens.inkFaint),
+                          const SizedBox(width: spaceSm - 1),
+                          Expanded(
+                            child: Text(
+                              collection.name,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: textBody,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.inkMuted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
-              Text(
-                '${items.length}',
-                style: TextStyle(
-                  fontFamily: monoFamily,
-                  fontFamilyFallback: cjkMonoFallback,
-                  fontSize: textCaption,
-                  color: tokens.inkFaint,
+                Text(
+                  '${items.length}',
+                  style: TextStyle(
+                    fontFamily: monoFamily,
+                    fontFamilyFallback: cjkMonoFallback,
+                    fontSize: textCaption,
+                    color: tokens.inkFaint,
+                  ),
                 ),
-              ),
-              PbIconButton(
-                icon: Icons.add,
-                size: 15,
-                tooltip: '新建请求',
-                onPressed: () async {
-                  await state.createRequest(collection.id);
-                  if (mounted) {
-                    setState(() => _narrowDetail = true);
-                  }
-                },
-              ),
-              PopupMenuButton<String>(
-                icon: Icon(Icons.more_horiz,
-                    size: 15, color: tokens.inkFaint),
-                splashRadius: 14,
-                padding: EdgeInsets.zero,
-                color: tokens.surface,
-                onSelected: (action) async {
-                  switch (action) {
-                    case 'rename':
-                      final name = await promptText(context,
-                          title: '重命名集合', initial: collection.name);
-                      if (name != null && name.isNotEmpty) {
-                        await state.renameCollection(collection.id, name);
-                      }
-                    case 'export':
-                      await _exportCollection(collection);
-                    case 'history':
-                      if (context.mounted) {
-                        await showHistory(context, state,
-                            recordId: collection.id,
-                            title: '历史 · ${collection.name}');
-                      }
-                    case 'publish':
-                      if (context.mounted) {
-                        await showPublishDialog(context, state, collection);
-                      }
-                    case 'delete':
-                      final total = state.requests
-                          .where((r) => r.collectionId == collection.id)
-                          .length;
-                      final ok = await confirmDanger(context,
-                          title: '删除集合',
-                          message:
-                              '删除「${collection.name}」及其 $total 个请求？删除会同步到其它设备。');
-                      if (ok) {
-                        await state.deleteCollection(collection.id);
-                      }
-                  }
-                },
-                itemBuilder: (context) => [
-                  const PopupMenuItem(
-                      value: 'rename',
-                      child:
-                          Text('重命名', style: TextStyle(fontSize: 12.5))),
-                  const PopupMenuItem(
-                      value: 'export',
-                      child: Text('导出 Postman JSON',
-                          style: TextStyle(fontSize: 12.5))),
-                  const PopupMenuItem(
-                      value: 'history',
-                      child:
-                          Text('历史版本', style: TextStyle(fontSize: 12.5))),
-                  const PopupMenuItem(
-                      value: 'publish',
-                      child:
-                          Text('发布文档', style: TextStyle(fontSize: 12.5))),
-                  PopupMenuItem(
-                      value: 'delete',
-                      child: Text('删除',
-                          style: TextStyle(
-                              fontSize: 12.5, color: tokens.danger))),
-                ],
-              ),
-            ],
+                PbIconButton(
+                  icon: Icons.add,
+                  size: 15,
+                  tooltip: '新建请求',
+                  onPressed: () async {
+                    await state.createRequest(collection.id);
+                    if (mounted) {
+                      setState(() => _narrowDetail = true);
+                    }
+                  },
+                ),
+                PopupMenuButton<String>(
+                  icon: Icon(Icons.more_horiz,
+                      size: 15, color: tokens.inkFaint),
+                  splashRadius: 14,
+                  padding: EdgeInsets.zero,
+                  color: tokens.surface,
+                  onSelected: (action) =>
+                      _onCollectionMenuAction(action, collection),
+                  itemBuilder: (context) =>
+                      _collectionMenuItems(collection, tokens),
+                ),
+              ],
+            ),
           ),
         ),
-        for (final request in items) _requestItem(request, tokens),
+        if (!collapsed)
+          for (final request in items) _requestItem(request, tokens),
       ],
     );
+  }
+
+  List<PopupMenuEntry<String>> _collectionMenuItems(
+      Collection collection, PbTokens tokens) {
+    final index = state.collections.indexWhere((c) => c.id == collection.id);
+    return [
+      PopupMenuItem(
+          value: 'moveUp',
+          enabled: index > 0,
+          child: const Text('上移', style: TextStyle(fontSize: textMono))),
+      PopupMenuItem(
+          value: 'moveDown',
+          enabled: index >= 0 && index < state.collections.length - 1,
+          child: const Text('下移', style: TextStyle(fontSize: textMono))),
+      const PopupMenuDivider(),
+      const PopupMenuItem(
+          value: 'rename',
+          child: Text('重命名', style: TextStyle(fontSize: 12.5))),
+      const PopupMenuItem(
+          value: 'export',
+          child:
+              Text('导出 Postman JSON', style: TextStyle(fontSize: 12.5))),
+      const PopupMenuItem(
+          value: 'history',
+          child: Text('历史版本', style: TextStyle(fontSize: 12.5))),
+      const PopupMenuItem(
+          value: 'publish',
+          child: Text('发布文档', style: TextStyle(fontSize: 12.5))),
+      PopupMenuItem(
+          value: 'delete',
+          child: Text('删除',
+              style: TextStyle(fontSize: 12.5, color: tokens.danger))),
+    ];
+  }
+
+  Future<void> _onCollectionMenuAction(
+      String action, Collection collection) async {
+    switch (action) {
+      case 'moveUp':
+        await state.moveCollection(collection.id, up: true);
+      case 'moveDown':
+        await state.moveCollection(collection.id, up: false);
+      case 'rename':
+        final name = await promptText(context,
+            title: '重命名集合', initial: collection.name);
+        if (name != null && name.isNotEmpty) {
+          await state.renameCollection(collection.id, name);
+        }
+      case 'export':
+        await _exportCollection(collection);
+      case 'history':
+        if (context.mounted) {
+          await showHistory(context, state,
+              recordId: collection.id, title: '历史 · ${collection.name}');
+        }
+      case 'publish':
+        if (context.mounted) {
+          await showPublishDialog(context, state, collection);
+        }
+      case 'delete':
+        final total = state.requests
+            .where((r) => r.collectionId == collection.id)
+            .length;
+        final ok = await confirmDanger(context,
+            title: '删除集合',
+            message:
+                '删除「${collection.name}」及其 $total 个请求？删除会同步到其它设备。');
+        if (ok) {
+          await state.deleteCollection(collection.id);
+        }
+    }
+  }
+
+  Future<void> _showCollectionMenu(
+      Collection collection, Offset position, PbTokens tokens) async {
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+          position.dx, position.dy, position.dx, position.dy),
+      color: tokens.surface,
+      items: _collectionMenuItems(collection, tokens),
+    );
+    if (action != null && mounted) {
+      await _onCollectionMenuAction(action, collection);
+    }
   }
 
   Widget _requestItem(Request request, PbTokens tokens) {
@@ -685,12 +749,18 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
     );
+    final item = GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onSecondaryTapDown: (details) =>
+          _showRequestMenu(request, details.globalPosition, tokens),
+      child: row,
+    );
     if (!selected) {
-      return row;
+      return item;
     }
     return Stack(
       children: [
-        row,
+        item,
         Positioned(
           left: spaceSm + 2,
           top: 7,
@@ -707,6 +777,75 @@ class _HomePageState extends State<HomePage> {
         ),
       ],
     );
+  }
+
+  List<PopupMenuEntry<String>> _requestMenuItems(
+      Request request, PbTokens tokens) {
+    final siblings = state.requests
+        .where((r) => r.collectionId == request.collectionId)
+        .toList();
+    final index = siblings.indexWhere((r) => r.id == request.id);
+    return [
+      PopupMenuItem(
+          value: 'moveUp',
+          enabled: index > 0,
+          child: const Text('上移', style: TextStyle(fontSize: textMono))),
+      PopupMenuItem(
+          value: 'moveDown',
+          enabled: index >= 0 && index < siblings.length - 1,
+          child: const Text('下移', style: TextStyle(fontSize: textMono))),
+      const PopupMenuDivider(),
+      const PopupMenuItem(
+          value: 'duplicate',
+          child: Text('复制请求', style: TextStyle(fontSize: textMono))),
+      const PopupMenuItem(
+          value: 'history',
+          child: Text('历史版本', style: TextStyle(fontSize: textMono))),
+      PopupMenuItem(
+          value: 'delete',
+          child: Text('删除',
+              style: TextStyle(fontSize: textMono, color: tokens.danger))),
+    ];
+  }
+
+  Future<void> _onRequestMenuAction(String action, Request request) async {
+    switch (action) {
+      case 'moveUp':
+        await state.moveRequest(request.id, up: true);
+      case 'moveDown':
+        await state.moveRequest(request.id, up: false);
+      case 'duplicate':
+        await state.duplicateRequest(request.id);
+        if (mounted) {
+          setState(() => _narrowDetail = true);
+        }
+      case 'history':
+        if (context.mounted) {
+          await showHistory(context, state,
+              recordId: request.id, title: '历史 · ${request.name}');
+        }
+      case 'delete':
+        final ok = await confirmDanger(context,
+            title: '删除请求',
+            message: '删除「${request.name}」？删除会通过同步传播到其它设备。');
+        if (ok) {
+          await state.deleteRequest(request.id);
+        }
+    }
+  }
+
+  Future<void> _showRequestMenu(
+      Request request, Offset position, PbTokens tokens) async {
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+          position.dx, position.dy, position.dx, position.dy),
+      color: tokens.surface,
+      items: _requestMenuItems(request, tokens),
+    );
+    if (action != null && mounted) {
+      await _onRequestMenuAction(action, request);
+    }
   }
 
   Widget _detail(PbTokens tokens, {bool snugRight = false}) {

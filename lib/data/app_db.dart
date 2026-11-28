@@ -211,6 +211,7 @@ class AppDb extends _$AppDb {
   static const lastWorkspaceKey = 'lastWorkspace';
   static const lastRequestKeyPrefix = 'lastRequest:';
   static const activeEnvKeyPrefix = 'activeEnv:';
+  static const collapsedCollectionKeyPrefix = 'collectionCollapsed:';
   static const paneWidthListKey = 'paneWidth:list';
   static const snippetOpenKey = 'snippetOpen';
   static const snippetLangKey = 'snippetLang';
@@ -444,6 +445,44 @@ class AppDb extends _$AppDb {
     }
   }
 
+  Future<bool> reorderCollection(String id, {required bool up}) async {
+    final row = await (select(collections)..where((t) => t.id.equals(id)))
+        .getSingleOrNull();
+    if (row == null) {
+      developer.log('skip, 集合不存在无法排序, id: $id');
+      return false;
+    }
+    final siblings = await collectionsOf(row.workspaceId);
+    final index = siblings.indexWhere((c) => c.id == id);
+    final target = index + (up ? -1 : 1);
+    if (target < 0 || target >= siblings.length) {
+      developer.log(
+          'skip, 集合已在边界, id: $id, index: $index, up: $up, total: ${siblings.length}');
+      return false;
+    }
+    final reordered = [...siblings];
+    reordered.removeAt(index);
+    reordered.insert(target, row);
+    for (var i = 0; i < reordered.length; i++) {
+      final c = reordered[i];
+      if (c.sortKey == i) {
+        continue;
+      }
+      await (update(collections)..where((t) => t.id.equals(c.id))).write(
+          CollectionsCompanion(sortKey: Value(i), updateAt: Value(clock())));
+      await _recordSave(
+          kindCollection,
+          c.id,
+          c.name,
+          _colContent(c.id, c.workspaceId, c.name, c.description, c.sortKey,
+              c.createAt),
+          _colContent(
+              c.id, c.workspaceId, c.name, c.description, i, c.createAt));
+    }
+    developer.log('done, 集合排序, id: $id, index: $index -> $target');
+    return true;
+  }
+
   Future<String> createRequest(String collectionId,
       {String name = 'New Request',
       String method = 'GET',
@@ -474,6 +513,38 @@ class AppDb extends _$AppDb {
         .write(req.toCompanion(false).copyWith(updateAt: Value(clock())));
     await _recordSave(kindRequest, req.id, req.name,
         existing == null ? null : _reqContent(existing), _reqContent(req));
+  }
+
+  Future<bool> reorderRequest(String id, {required bool up}) async {
+    final row = await (select(requests)..where((t) => t.id.equals(id)))
+        .getSingleOrNull();
+    if (row == null) {
+      developer.log('skip, 请求不存在无法排序, id: $id');
+      return false;
+    }
+    final siblings = await requestsOf(row.collectionId);
+    final index = siblings.indexWhere((r) => r.id == id);
+    final target = index + (up ? -1 : 1);
+    if (target < 0 || target >= siblings.length) {
+      developer.log(
+          'skip, 请求已在边界, id: $id, index: $index, up: $up, total: ${siblings.length}');
+      return false;
+    }
+    final reordered = [...siblings];
+    reordered.removeAt(index);
+    reordered.insert(target, row);
+    for (var i = 0; i < reordered.length; i++) {
+      final r = reordered[i];
+      if (r.sortKey == i) {
+        continue;
+      }
+      await (update(requests)..where((t) => t.id.equals(r.id))).write(
+          RequestsCompanion(sortKey: Value(i), updateAt: Value(clock())));
+      await _recordSave(kindRequest, r.id, r.name, _reqContent(r),
+          _reqContent(r.copyWith(sortKey: Value(i))));
+    }
+    developer.log('done, 请求排序, id: $id, index: $index -> $target');
+    return true;
   }
 
   Future<String> createEnvironment(String workspaceId, String name,
@@ -570,6 +641,9 @@ class AppDb extends _$AppDb {
     await (delete(requests)..where((t) => t.collectionId.equals(id))).go();
     await (delete(collections)..where((t) => t.id.equals(id))).go();
     await (delete(publishes)..where((t) => t.collectionId.equals(id))).go();
+    await (delete(settings)
+          ..where((t) => t.key.equals('$collapsedCollectionKeyPrefix$id')))
+        .go();
   }
 
   Future<void> deleteRequest(String id) async {

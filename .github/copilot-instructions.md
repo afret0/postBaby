@@ -43,6 +43,7 @@ go run . -migrate-from sqlite -migrate-from-dsn a.db -migrate-to mysql -migrate-
 - 冲突语义：请求 body 走 diff3 按块裁决，环境/globals 整体二选一；**resolveConflict 裁决后必须把 sync base 重置为远端快照**，否则下一轮 pull 会再次 diff3 出同一冲突（真实 bug，勿回退）。
 - 墓碑语义：本地 updateAt 晚于 base 的编辑会**复活**被删记录（新编辑赢删除）；墓碑保留 90 天。
 - 同步引擎测试注入：`SyncEngine(db, storeOverride: fakeStore)`，先 `init()` 再 `requestSync('manual')`；autoSync=false 只拦非 manual。
+- 手动排序（2026-11-28）：workspaces/collections/requests/environments 都有可空 `sortKey`，查询按 `sortKey ASC（SQLite NULL 排最前）, createAt ASC`；sortKey 本就在 manifest 里，排序改动自动跨设备同步，**不需要改服务端**。`reorderCollection/reorderRequest(id, up:)` 语义：按显示序交换相邻项后把全部兄弟归一化为 0..n-1（沿用 postman_codec 导入的先例），只写位置变化的行（bump updateAt + 记历史），边界/不存在返回 false 不写库。`AppState.moveRequest` 必须先 `flushPendingSave()` 再排序，排序后**无条件**用重载列表刷新 openRequest——防抖落库与排序可能同毫秒，按 updateAt 差异判断会漏刷新导致旧 sortKey 回滚（真实 bug，test/reorder_collapse_test.dart 锁定）。
 - 历史版本（仅本机，2026-11-28）：`HistoryEntries` 表（drift 坑：表名 `Histories` 会生成 `Historie`，故命名 `HistoryEntries`）；**每条=改动后的全量内容快照（后像），delete 条目存删除前内容**；内容比对排除 updateAt（jsonEncode 相等不记录），全部写入口与 applyRemote* 都收口在 `_recordHistory`/`_recordSave`；wipeForRebuild 不记（内部重建）。不进 manifest、不参与同步。清理在启动 + 每次写入顺带跑 `purgeHistory`：默认 90 天 / 200 MB（settings `historyRetentionDays`/`historyMaxMb`，设置页可改，上限 3650 天 / 2048 MB），超限全局最旧优先淘汰。回滚 `restoreHistory`：先自动恢复缺失上级（用其最新历史）→ 当前内容与最新条目不同则先补记当前 → 写回并刷新 updateAt（作为新编辑同步、清墓碑，沿用「新编辑赢删除」）→ 追加新版本条目。`test/history_test.dart` 锁定以上语义。
 
 ## gRPC 架构（lib/grpc/，全部手写、无 protoc 依赖）
@@ -67,6 +68,8 @@ macOS 两份 entitlements 必须含 `com.apple.security.network.client`（出站
 ## UI
 
 两栏布局（集合列表 + 编辑器/响应，2026-11-28 应用户要求移除工作空间侧栏）+ 可关闭的最右代码示例栏：工作空间切换/新建/重命名/删除全部在顶栏 `_workspaceSwitcher` 的 PopupMenuButton 里（重命名/删除只作用于当前空间），导入 Postman 在集合栏标题旁图标按钮。编辑器 `_MonoArea` 以 updateAt 作 key，防抖 500ms 才落库，非法 JSON 期间靠 rawMessage/原文保真。
+
+集合折叠与右键菜单（2026-11-28）：集合头左侧（chevron+文件夹+名称）InkWell 点击折叠/展开，状态存 settings `collectionCollapsed:<id>`（'true'/'false'，仅本机不同步），`_loadWorkspace` 恢复、`deleteCollection` 清理该键；wipeForRebuild 不清 settings 所以重建后折叠状态保留；搜索中强制展开。集合右键=「…」同款菜单+上移/下移（共享 `_collectionMenuItems`/`_onCollectionMenuAction`），接口行右键=上移/下移/复制/历史/删除；边界项菜单置灰，排序始终作用于完整兄弟序（搜索过滤不影响判定）。
 
 顶栏接口搜索（2026-11-28 用户确认口径：仅当前空间、名称+URL 不区分大小写包含匹配、过滤左侧列表）：搜索框在 `_workspaceSwitcher` 旁（Flexible maxWidth 240），纯过滤函数 [lib/ui/request_search.dart](../lib/ui/request_search.dart)（`{{var}}` 保留原文可搜，查询 trim+toLowerCase）；过滤态无命中的集合整段隐藏，全部无命中显示「无匹配接口」；删除集合确认文案必须用全量条数（不能用过滤后的 items.length，曾差点引入）。不持久化、重启即清空。`test/request_search_test.dart` 锁定匹配语义。
 
