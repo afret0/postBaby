@@ -165,6 +165,7 @@ class _ConflictDialogState extends State<_ConflictDialog> {
         color: selected ? tokens.accentSoft : Colors.transparent,
         borderRadius: BorderRadius.circular(radiusSm),
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: () {
             setState(() => _selectedId = id);
             _loadPayload();
@@ -287,6 +288,7 @@ class _ConflictDialogState extends State<_ConflictDialog> {
     Widget side(String label, String text, bool picked, VoidCallback onTap) {
       return Expanded(
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: onTap,
           borderRadius: BorderRadius.circular(radiusSm),
           child: Container(

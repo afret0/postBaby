@@ -351,6 +351,7 @@ ThemeData buildPbTheme(
     dividerTheme:
         DividerThemeData(color: tokens.hairline, thickness: 1, space: 1),
     tabBarTheme: TabBarThemeData(
+      mouseCursor: WidgetStateMouseCursor.clickable,
       labelColor: tokens.accentText,
       unselectedLabelColor: tokens.inkMuted,
       indicatorColor: tokens.accent,
@@ -404,7 +405,7 @@ ThemeData buildPbTheme(
             fontFamily: sans,
             fontFamilyFallback: cjkSansFallback,
             fontWeight: FontWeight.w600),
-      ),
+      ).copyWith(mouseCursor: WidgetStateMouseCursor.clickable),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
@@ -414,13 +415,16 @@ ThemeData buildPbTheme(
             fontFamily: sans,
             fontFamilyFallback: cjkSansFallback,
             fontWeight: FontWeight.w600),
-      ),
+      ).copyWith(mouseCursor: WidgetStateMouseCursor.clickable),
     ),
     iconButtonTheme: IconButtonThemeData(
       style: IconButton.styleFrom(
         foregroundColor: tokens.inkMuted,
         minimumSize: const Size(44, 44),
-      ),
+      ).copyWith(mouseCursor: WidgetStateMouseCursor.clickable),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: const ButtonStyle(mouseCursor: WidgetStateMouseCursor.clickable),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: tokens.surface,
@@ -440,12 +444,14 @@ ThemeData buildPbTheme(
           RoundedRectangleBorder(borderRadius: BorderRadius.circular(radiusMd)),
     ),
     listTileTheme: ListTileThemeData(
+      mouseCursor: WidgetStateMouseCursor.clickable,
       iconColor: tokens.inkMuted,
       textColor: tokens.ink,
       shape:
           RoundedRectangleBorder(borderRadius: BorderRadius.circular(radiusMd)),
     ),
     popupMenuTheme: PopupMenuThemeData(
+      mouseCursor: WidgetStateMouseCursor.clickable,
       color: tokens.surfaceAlt,
       surfaceTintColor: Colors.transparent,
       shape:
@@ -453,6 +459,7 @@ ThemeData buildPbTheme(
       textStyle: TextStyle(fontFamily: sans, color: tokens.ink),
     ),
     checkboxTheme: CheckboxThemeData(
+      mouseCursor: WidgetStateMouseCursor.clickable,
       fillColor: WidgetStateProperty.resolveWith((states) =>
           states.contains(WidgetState.selected) ? tokens.accent : null),
       checkColor: WidgetStatePropertyAll(tokens.onAccent),

@@ -419,6 +419,7 @@ class _RequestEditorState extends State<RequestEditor>
                 Padding(
                   padding: const EdgeInsets.only(right: spaceSm),
                   child: ChoiceChip(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
                     label: Text(mode,
                         style: const TextStyle(fontSize: textCaption)),
                     selected: request.bodyMode == mode,
@@ -624,6 +625,7 @@ class _InlineNameState extends State<_InlineName> {
       );
     }
     return InkWell(
+      mouseCursor: WidgetStateMouseCursor.clickable,
       onTap: () {
         _controller.text = widget.name;
         setState(() => _editing = true);

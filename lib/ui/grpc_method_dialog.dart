@@ -306,12 +306,15 @@ class _GrpcMethodDialogState extends State<_GrpcMethodDialog> {
                           label: Text(file.name,
                               style: const TextStyle(fontSize: 11.5)),
                           onDeleted: () => _removeFile(file),
-                          deleteIcon:
-                              const Icon(Icons.close, size: 13),
+                          deleteIcon: const MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: Icon(Icons.close, size: 13),
+                          ),
                           side: BorderSide(color: tokens.hairline),
                           backgroundColor: tokens.surfaceAlt,
                         ),
                       ActionChip(
+                        mouseCursor: WidgetStateMouseCursor.clickable,
                         avatar: const Icon(Icons.upload_file, size: 14),
                         label: const Text('导入 .proto',
                             style: TextStyle(fontSize: 11.5)),

@@ -298,6 +298,7 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
         color: selected ? tokens.accentSoft : Colors.transparent,
         borderRadius: BorderRadius.circular(radiusSm),
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: onTap,
           borderRadius: BorderRadius.circular(radiusSm),
           child: Padding(

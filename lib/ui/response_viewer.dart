@@ -134,28 +134,31 @@ class _ResponseViewerState extends State<ResponseViewer>
         mainAxisSize: MainAxisSize.min,
         children: [
           for (final entry in const [(true, 'Pretty'), (false, 'Raw')])
-            GestureDetector(
-              onTap: () => setState(() => _pretty = entry.$1),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: spaceSm + 2, vertical: spaceXs),
-                decoration: BoxDecoration(
-                  color: _pretty == entry.$1
-                      ? tokens.surface
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(radiusSm - 2),
-                  border: _pretty == entry.$1
-                      ? Border.all(color: tokens.hairline)
-                      : null,
-                ),
-                child: Text(
-                  entry.$2,
-                  style: TextStyle(
-                    fontSize: textCaption,
-                    fontWeight: FontWeight.w600,
+            MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: () => setState(() => _pretty = entry.$1),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: spaceSm + 2, vertical: spaceXs),
+                  decoration: BoxDecoration(
                     color: _pretty == entry.$1
-                        ? tokens.ink
-                        : tokens.inkMuted,
+                        ? tokens.surface
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(radiusSm - 2),
+                    border: _pretty == entry.$1
+                        ? Border.all(color: tokens.hairline)
+                        : null,
+                  ),
+                  child: Text(
+                    entry.$2,
+                    style: TextStyle(
+                      fontSize: textCaption,
+                      fontWeight: FontWeight.w600,
+                      color: _pretty == entry.$1
+                          ? tokens.ink
+                          : tokens.inkMuted,
+                    ),
                   ),
                 ),
               ),

@@ -182,6 +182,7 @@ class _HomePageState extends State<HomePage> {
           _workspaceSwitcher(tokens),
           const Spacer(),
           InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
             onTap: () => showEnvManager(context, state),
             borderRadius: BorderRadius.circular(radiusSm),
             child: Container(
@@ -326,31 +327,34 @@ class _HomePageState extends State<HomePage> {
           ),
         ],
       ],
-      child: Container(
-        height: 32,
-        padding: const EdgeInsets.symmetric(horizontal: spaceSm + 2),
-        decoration: BoxDecoration(
-          color: tokens.surface,
-          border: Border.all(color: tokens.hairline),
-          borderRadius: BorderRadius.circular(radiusSm),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 220),
-              child: Text(
-                currentName ?? '工作空间',
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: textBody,
-                  color:
-                      currentName == null ? tokens.inkMuted : tokens.ink,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Container(
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: spaceSm + 2),
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            border: Border.all(color: tokens.hairline),
+            borderRadius: BorderRadius.circular(radiusSm),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 220),
+                child: Text(
+                  currentName ?? '工作空间',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: textBody,
+                    color:
+                        currentName == null ? tokens.inkMuted : tokens.ink,
+                  ),
                 ),
               ),
-            ),
-            Icon(Icons.arrow_drop_down, size: 16, color: tokens.inkFaint),
-          ],
+              Icon(Icons.arrow_drop_down, size: 16, color: tokens.inkFaint),
+            ],
+          ),
         ),
       ),
     );
@@ -525,6 +529,7 @@ class _HomePageState extends State<HomePage> {
         color: selected ? tokens.accentSoft : Colors.transparent,
         borderRadius: BorderRadius.circular(radiusSm + 1),
         child: InkWell(
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: () {
             state.selectRequest(request.id);
             setState(() => _narrowDetail = true);
