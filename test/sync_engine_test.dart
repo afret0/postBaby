@@ -121,6 +121,27 @@ void main() {
     expect((await b.db.globalVars()).single.value, '1');
   });
 
+  test('集合折叠状态仅本机记录不随同步传播', () async {
+    final (_, colId, _) = await seedRequest(a);
+    final key = '${AppDb.collapsedCollectionKeyPrefix}$colId';
+    await a.db.setSetting(key, 'true');
+    await a.sync();
+    expect(utf8.decode(store.files['manifest.json']!),
+        isNot(contains('collectionCollapsed')));
+
+    await b.sync();
+    expect((await b.db.collectionsOf((await b.db.workspacesOrdered()).single.id))
+        .single
+        .id, colId);
+    expect(await b.db.setting(key), '');
+
+    await b.db.setSetting(key, 'false');
+    await b.sync();
+    await a.sync();
+    expect(await a.db.setting(key), 'true');
+    expect(await b.db.setting(key), 'false');
+  });
+
   test('incremental update propagates and etag short-circuits', () async {
     final (_, colId, req) = await seedRequest(a);
     await a.sync();
