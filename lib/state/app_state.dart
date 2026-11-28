@@ -294,6 +294,26 @@ class AppState extends ChangeNotifier {
     developer.log('done, 集合折叠切换, id: $id, collapsed: $collapsed');
   }
 
+  Future<void> collapseAllCollections() async {
+    final added = [
+      for (final collection in collections)
+        if (!collapsedCollections.contains(collection.id)) collection.id,
+    ];
+    if (added.isEmpty) {
+      developer.log(
+          'skip, 折叠所有集合无新增, 集合总数: ${collections.length}');
+      return;
+    }
+    collapsedCollections.addAll(added);
+    for (final id in added) {
+      await db.setSetting(
+          '${AppDb.collapsedCollectionKeyPrefix}$id', 'true');
+    }
+    notifyListeners();
+    developer.log(
+        'done, 折叠所有集合, 新折叠数: ${added.length}, 集合总数: ${collections.length}');
+  }
+
   Future<void> moveCollection(String id, {required bool up}) async {
     final moved = await db.reorderCollection(id, up: up);
     if (!moved) {

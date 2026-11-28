@@ -477,6 +477,14 @@ class _HomePageState extends State<HomePage> {
                         letterSpacing: 0.4,
                         color: tokens.inkMuted)),
                 const Spacer(),
+                Semantics(
+                  button: true,
+                  label: '折叠所有集合',
+                  child: PbIconButton(
+                    icon: Icons.unfold_less,
+                    onPressed: state.collapseAllCollections,
+                  ),
+                ),
                 PbIconButton(
                   icon: Icons.file_download_outlined,
                   tooltip: '导入 Postman',

@@ -177,6 +177,38 @@ void main() {
           'false');
     });
 
+    test('折叠所有集合全部持久化，重复调用幂等', () async {
+      await state.init();
+      final first = state.collections.first.id;
+      now += 1000;
+      await state.createCollection('Second');
+      await state.createCollection('Third');
+      await state.toggleCollectionCollapsed(first);
+      final ids = state.collections.map((c) => c.id).toSet();
+      now += 1000;
+      await state.collapseAllCollections();
+      expect(state.collapsedCollections, ids);
+      for (final id in ids) {
+        expect(
+            await db.setting('${AppDb.collapsedCollectionKeyPrefix}$id'),
+            'true',
+            reason: id);
+      }
+      await state.collapseAllCollections();
+      expect(state.collapsedCollections, ids);
+    });
+
+    test('折叠所有集合只作用于当前工作空间', () async {
+      await state.init();
+      final ws1 = state.workspaceId!;
+      await state.collapseAllCollections();
+      final ws1Ids = state.collections.map((c) => c.id).toSet();
+      await state.createWorkspace('Other');
+      expect(state.collapsedCollections, isEmpty);
+      await state.selectWorkspace(ws1);
+      expect(state.collapsedCollections, ws1Ids);
+    });
+
     test('删除集合清理折叠设置', () async {
       await state.init();
       final first = state.collections.first.id;
