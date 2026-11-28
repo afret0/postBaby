@@ -545,83 +545,81 @@ class _HomePageState extends State<HomePage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(spaceSm, spaceSm, spaceXs, spaceXs),
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
+        Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(radiusSm + 1),
+          child: InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
+            borderRadius: BorderRadius.circular(radiusSm + 1),
+            onTap: () => state.toggleCollectionCollapsed(collection.id),
             onSecondaryTapDown: (details) => _showCollectionMenu(
                 collection, details.globalPosition, tokens),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Material(
-                    color: Colors.transparent,
-                    borderRadius: BorderRadius.circular(radiusSm + 1),
-                    child: InkWell(
-                      mouseCursor: WidgetStateMouseCursor.clickable,
-                      borderRadius: BorderRadius.circular(radiusSm + 1),
-                      onTap: () =>
-                          state.toggleCollectionCollapsed(collection.id),
-                      child: Row(
-                        children: [
-                          Icon(
-                              collapsed
-                                  ? Icons.chevron_right
-                                  : Icons.expand_more,
-                              size: 15,
-                              color: tokens.inkFaint),
-                          const SizedBox(width: 2),
-                          Icon(Icons.folder_outlined,
-                              size: 15, color: tokens.inkFaint),
-                          const SizedBox(width: spaceSm - 1),
-                          Expanded(
-                            child: Text(
-                              collection.name,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: textBody,
-                                fontWeight: FontWeight.w600,
-                                color: tokens.inkMuted,
-                              ),
-                            ),
-                          ),
-                        ],
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(spaceSm, spaceXs, spaceXs, 2),
+              child: SizedBox(
+                height: 32,
+                child: Row(
+                  children: [
+                    Icon(
+                        collapsed
+                            ? Icons.chevron_right
+                            : Icons.expand_more,
+                        size: 15,
+                        color: tokens.inkFaint),
+                    const SizedBox(width: 2),
+                    Icon(Icons.folder_outlined,
+                        size: 15, color: tokens.inkFaint),
+                    const SizedBox(width: spaceSm - 1),
+                    Expanded(
+                      child: Text(
+                        collection.name,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: textBody,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.inkMuted,
+                        ),
                       ),
                     ),
-                  ),
+                    Text(
+                      '${items.length}',
+                      style: TextStyle(
+                        fontFamily: monoFamily,
+                        fontFamilyFallback: cjkMonoFallback,
+                        fontSize: textCaption,
+                        color: tokens.inkFaint,
+                      ),
+                    ),
+                    PbIconButton(
+                      icon: Icons.add,
+                      size: 15,
+                      tooltip: '新建请求',
+                      onPressed: () async {
+                        await state.createRequest(collection.id);
+                        if (mounted) {
+                          setState(() => _narrowDetail = true);
+                        }
+                      },
+                    ),
+                    Builder(
+                      builder: (menuContext) => PbIconButton(
+                        icon: Icons.more_horiz,
+                        size: 15,
+                        tooltip: '集合菜单',
+                        onPressed: () {
+                          final box =
+                              menuContext.findRenderObject() as RenderBox;
+                          _showCollectionMenu(
+                              collection,
+                              box.localToGlobal(
+                                  box.size.bottomLeft(Offset.zero)),
+                              tokens);
+                        },
+                      ),
+                    ),
+                  ],
                 ),
-                Text(
-                  '${items.length}',
-                  style: TextStyle(
-                    fontFamily: monoFamily,
-                    fontFamilyFallback: cjkMonoFallback,
-                    fontSize: textCaption,
-                    color: tokens.inkFaint,
-                  ),
-                ),
-                PbIconButton(
-                  icon: Icons.add,
-                  size: 15,
-                  tooltip: '新建请求',
-                  onPressed: () async {
-                    await state.createRequest(collection.id);
-                    if (mounted) {
-                      setState(() => _narrowDetail = true);
-                    }
-                  },
-                ),
-                PopupMenuButton<String>(
-                  icon: Icon(Icons.more_horiz,
-                      size: 15, color: tokens.inkFaint),
-                  splashRadius: 14,
-                  padding: EdgeInsets.zero,
-                  color: tokens.surface,
-                  onSelected: (action) =>
-                      _onCollectionMenuAction(action, collection),
-                  itemBuilder: (context) =>
-                      _collectionMenuItems(collection, tokens),
-                ),
-              ],
+              ),
             ),
           ),
         ),
