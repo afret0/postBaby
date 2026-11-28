@@ -249,9 +249,17 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                             controller: _controller(
                                 AppDb.syncServerUrlKey, ''),
                             hint: 'http://localhost:8090',
-                            onSubmitted: (value) => _save(
-                                AppDb.syncServerUrlKey,
-                                ServerStore.normalizeBaseUrl(value)),
+                            onSubmitted: (value) {
+                              final url =
+                                  ServerStore.normalizeBaseUrl(value);
+                              if (url.isNotEmpty &&
+                                  !ServerStore.hasScheme(url)) {
+                                state.showToast(
+                                    '服务端地址必须以 http:// 或 https:// 开头');
+                                return;
+                              }
+                              _save(AppDb.syncServerUrlKey, url);
+                            },
                           ),
                           _serverLoginRow(tokens, settings),
                         ],
@@ -418,6 +426,13 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }
 
   Widget _syncActionsRow(PbTokens tokens) {
+    return ListenableBuilder(
+      listenable: sync,
+      builder: (context, _) => _syncActionsContent(tokens),
+    );
+  }
+
+  Widget _syncActionsContent(PbTokens tokens) {
     return Padding(
       padding: const EdgeInsets.symmetric(
           horizontal: spaceMd, vertical: spaceSm),
@@ -539,6 +554,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         _controller(AppDb.syncServerUrlKey, '').text);
     if (url.isEmpty) {
       state.showToast('先填写服务端地址');
+      return;
+    }
+    if (!ServerStore.hasScheme(url)) {
+      state.showToast('服务端地址必须以 http:// 或 https:// 开头');
       return;
     }
     await _save(AppDb.syncServerUrlKey, url);
