@@ -1,0 +1,9 @@
+services:
+  postbaby:
+    image: postbaby:latest
+    container_name: postbaby
+    restart: unless-stopped
+    ports:
+      - "172.19.0.1:8090:8090"
+    volumes:
+      - /opt/postbaby/data:/data

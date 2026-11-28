@@ -19,6 +19,20 @@ go run . -migrate-from sqlite -migrate-from-dsn a.db -migrate-to mysql -migrate-
 
 服务端 backend：`sqlite|mongodb|mysql`；mongodb DSN 库名从 connstring 解析（缺省 postbaby）。manage/sync/docs API 全部 Bearer token（POST /api/login），token 30 天。
 
+## 服务端部署（test-ecs，2026-11-28）
+
+- 公网入口 `https://api-doc.kekeyuyin.com` → Caddy 反代 `172.19.0.1:8090` → 容器 `postbaby`（compose 项目 `/opt/postbaby`，镜像 `postbaby:latest`，端口只绑 docker 网桥 IP，沿用该机 dufs 先例，不暴露公网）。数据目录 `/opt/postbaby/data`：`config.json`（0600，含 admin 密码，**不入库**）+ `postbaby.db`（sqlite WAL）。
+- Caddy 跑在 `couchdb-caddy-1` 容器里，Caddyfile 宿主机路径 `/opt/couchdb/Caddyfile`（多站点共用）。改完先 `docker exec couchdb-caddy-1 caddy validate --config /etc/caddy/Caddyfile` 再 `caddy reload --config` 同路径；证书自动 Let's Encrypt。
+- 重新部署（本机 mac 与该 ECS 的 Docker Hub 直连都失败，别试 pull golang 基础镜像）：
+  ```bash
+  cd server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o server .
+  docker build --platform linux/amd64 -t postbaby:latest .   # FROM scratch；缺 --platform 会被 arm64 daemon 打标导致 ECS 警告
+  docker save postbaby:latest | gzip -1 | ssh test-ecs.kekeyuyin.com 'gunzip | docker load'
+  ssh test-ecs.kekeyuyin.com 'cd /opt/postbaby && docker compose up -d --force-recreate'
+  ```
+  scratch 可行的前提：docs.html 已 go:embed、服务端无出站 TLS 调用（改代码引入出站 https 时要补 CA）。
+- compose 源文件在仓库 [server/docker-compose.yml](../server/docker-compose.yml)，机器上 `/opt/postbaby/docker-compose.yml` 是它的副本。空库 `GET /api/sync/manifest` 返回 404 属正常（未登录/token 错是 401）。
+
 ## 存储与同步契约（改动前必读，双端共享）
 
 - 客户端 drift 库 [lib/data/app_db.dart](../lib/data/app_db.dart)。**drift 命名坑**：表 `Publishes` 生成的数据类是 `Publishe`（去尾 s）。测试用 `AppDb(NativeDatabase.memory(), clock: () => fakeNow)` 注入时钟。
