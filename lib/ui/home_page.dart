@@ -128,7 +128,7 @@ class _HomePageState extends State<HomePage> {
               children: [
                 Positioned.fill(
                   child: ShellBackground(
-                      themeId: bg!.themeId, enabled: bg!.shapes),
+                      theme: bg!.theme, enabled: bg!.shapes),
                 ),
                 body,
               ],

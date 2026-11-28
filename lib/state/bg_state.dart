@@ -1,4 +1,5 @@
 import 'dart:developer' as developer;
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
@@ -19,11 +20,23 @@ class BgState extends ChangeNotifier {
   String themeId = bgThemeDefault;
   String scope = bgScopeDefault;
   Set<String> shapes = shellBgAllShapeIds.toSet();
+  ShellBgTheme? randomTheme;
 
   Future<void> init() async {
     final settings = await db.settingsMap();
+    final savedRandom = settings[bgRandomSettingKey];
+    if (savedRandom != null) {
+      final decoded = decodeShellBgTheme(savedRandom);
+      if (decoded == null) {
+        developer.log('skip, 随机背景参数非法忽略, raw: $savedRandom');
+      } else {
+        randomTheme = decoded;
+      }
+    }
     final savedTheme = settings[bgThemeSettingKey];
-    if (savedTheme != null && isKnownShellBgTheme(savedTheme)) {
+    if (savedTheme != null &&
+        (isKnownShellBgTheme(savedTheme) ||
+            (savedTheme == shellBgRandom && randomTheme != null))) {
       themeId = savedTheme;
     } else if (savedTheme != null) {
       developer.log(
@@ -51,7 +64,10 @@ class BgState extends ChangeNotifier {
         'done, 背景主题已加载, theme: $themeId, scope: $scope, shapeCount: ${shapes.length}');
   }
 
-  bool get active => shellBgThemeOf(themeId) != null;
+  ShellBgTheme? get theme =>
+      themeId == shellBgRandom ? randomTheme : shellBgThemeOf(themeId);
+
+  bool get active => theme != null;
 
   bool get listOpaque => !active || scope == bgScopeEmpty;
 
@@ -61,8 +77,20 @@ class BgState extends ChangeNotifier {
       !active ||
       (scope != bgScopeFull && !(scope == bgScopeEmpty && !requestOpen));
 
+  Future<void> randomize({Random? rng}) async {
+    final next = randomShellBgTheme(rng ?? Random());
+    developer.log(
+        'done, 随机背景已生成, hue: ${next.hue}, sat: ${next.sat}, light: ${next.light}, seed: ${next.seed}');
+    randomTheme = next;
+    themeId = shellBgRandom;
+    await db.setSetting(bgRandomSettingKey, encodeShellBgTheme(next));
+    await db.setSetting(bgThemeSettingKey, shellBgRandom);
+    notifyListeners();
+  }
+
   Future<void> setTheme(String value) async {
-    if (!isKnownShellBgTheme(value)) {
+    if (!isKnownShellBgTheme(value) &&
+        !(value == shellBgRandom && randomTheme != null)) {
       developer.log('skip, 未知背景主题标识不写入, bgTheme: $value');
       return;
     }

@@ -124,6 +124,37 @@ void main() {
     expect(find.text('黛蓝'), findsOneWidget);
   });
 
+  testWidgets('设置页随机生成可连刷预览且落库更新行值', (tester) async {
+    await pumpHome(tester);
+    await openSettings(tester);
+
+    await tester.tap(find.widgetWithText(OutlinedButton, '选择…').at(0));
+    await tester.pumpAndSettle();
+    expect(find.text('随机生成'), findsOneWidget);
+
+    await tester.tap(find.text('随机生成'));
+    await tester.pumpAndSettle();
+    expect(bg.themeId, shellBgRandom);
+    final firstSeed = bg.theme!.seed;
+    expect(find.text('随机生成'), findsOneWidget);
+
+    await tester.tap(find.text('随机生成'));
+    await tester.pumpAndSettle();
+    expect(bg.theme!.seed, isNot(firstSeed));
+    expect(await db.setting(bgThemeSettingKey), shellBgRandom);
+
+    final painter = tester
+        .widget<CustomPaint>(paintedBackground().first)
+        .painter as ShellBgPainter;
+    expect(painter.theme.id, shellBgRandom);
+    expect(painter.theme.seed, bg.theme!.seed);
+
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(find.text('随机生成'), findsNothing);
+    expect(find.text('随机图案'), findsOneWidget);
+  });
+
   testWidgets('设置页选范围落库并改变透出', (tester) async {
     await pumpHome(tester);
     await openSettings(tester);

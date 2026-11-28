@@ -156,8 +156,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                         if (bg != null) ...[
                           _bgPickerRow(tokens,
                               label: '背景主题',
-                              value: shellBgThemeOf(bg!.themeId)?.name ??
-                                  '不使用',
+                              value: bg!.theme?.name ?? '不使用',
                               onTap: _pickBgTheme),
                           _bgPickerRow(tokens,
                               label: '背景范围',
@@ -462,20 +461,31 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       context: context,
       builder: (context) {
         final tokens = pbOf(context);
-        return AlertDialog(
-          backgroundColor: tokens.surface,
-          title:
-              const Text('背景主题', style: TextStyle(fontSize: 16)),
-          content: SizedBox(
-            width: 380,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _bgThemeOption(tokens, shellBgNone, '不使用', null),
-                  for (final theme in shellBgThemes)
-                    _bgThemeOption(tokens, theme.id, theme.name, theme),
-                ],
+        return StatefulBuilder(
+          builder: (context, setDialogState) => AlertDialog(
+            backgroundColor: tokens.surface,
+            title:
+                const Text('背景主题', style: TextStyle(fontSize: 16)),
+            content: SizedBox(
+              width: 380,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _bgThemeOption(tokens, shellBgNone, '不使用', null),
+                    for (final theme in shellBgThemes)
+                      _bgThemeOption(tokens, theme.id, theme.name, theme),
+                    _bgThemeOption(
+                        tokens, shellBgRandom, '随机生成', bg!.randomTheme,
+                        hint: '点击生成新图案，可连点刷新', onTap: () async {
+                      await bg!.randomize();
+                      setDialogState(() {});
+                      if (mounted) {
+                        setState(() {});
+                      }
+                    }),
+                  ],
+                ),
               ),
             ),
           ),
@@ -491,11 +501,12 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }
 
   Widget _bgThemeOption(
-      PbTokens tokens, String id, String name, ShellBgTheme? theme) {
+      PbTokens tokens, String id, String name, ShellBgTheme? theme,
+      {String? hint, VoidCallback? onTap}) {
     return InkWell(
       mouseCursor: WidgetStateMouseCursor.clickable,
       borderRadius: BorderRadius.circular(radiusSm),
-      onTap: () => Navigator.pop(context, id),
+      onTap: onTap ?? () => Navigator.pop(context, id),
       child: Padding(
         padding: const EdgeInsets.symmetric(
             horizontal: spaceSm, vertical: spaceSm),
@@ -513,14 +524,27 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 borderRadius: BorderRadius.circular(radiusSm),
                 border: Border.all(color: tokens.hairline),
               ),
-              child:
-                  theme == null ? null : ShellBackground(themeId: theme.id),
+              child: theme == null
+                  ? (id == shellBgRandom
+                      ? Icon(Icons.casino_outlined,
+                          size: 18, color: tokens.inkMuted)
+                      : null)
+                  : ShellBackground(theme: theme),
             ),
             const SizedBox(width: spaceMd),
             Expanded(
-              child: Text(name,
-                  style:
-                      TextStyle(fontSize: textBody, color: tokens.ink)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(name,
+                      style:
+                          TextStyle(fontSize: textBody, color: tokens.ink)),
+                  if (hint != null)
+                    Text(hint,
+                        style: TextStyle(
+                            fontSize: textSmall, color: tokens.inkMuted)),
+                ],
+              ),
             ),
             if (bg!.themeId == id)
               Icon(Icons.check, size: 18, color: tokens.accentText),

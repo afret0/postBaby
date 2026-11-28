@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:postbaby/data/app_db.dart';
@@ -63,6 +65,48 @@ void main() {
     expect(await db.setting(bgThemeSettingKey), '');
     await db.setSetting(bgThemeSettingKey, 'bogus');
     expect((await fresh()).themeId, shellBgAmber);
+  });
+
+  test('随机生成落库且重启保留并通知', () async {
+    await bg.init();
+    var notified = 0;
+    bg.addListener(() => notified++);
+    await bg.randomize(rng: Random(7));
+    expect(bg.themeId, shellBgRandom);
+    expect(bg.active, isTrue);
+    expect(bg.theme, isNotNull);
+    expect(notified, 1);
+    expect(await db.setting(bgRandomSettingKey), encodeShellBgTheme(bg.theme!));
+    expect(await db.setting(bgThemeSettingKey), shellBgRandom);
+    final next = await fresh();
+    expect(next.themeId, shellBgRandom);
+    expect(encodeShellBgTheme(next.theme!), encodeShellBgTheme(bg.theme!));
+  });
+
+  test('随机连刷替换旧结果且切走固定主题后可切回', () async {
+    await bg.init();
+    await bg.randomize(rng: Random(7));
+    final first = encodeShellBgTheme(bg.theme!);
+    await bg.randomize(rng: Random(8));
+    final second = encodeShellBgTheme(bg.theme!);
+    expect(second, isNot(first));
+    expect(await db.setting(bgRandomSettingKey), second);
+    await bg.setTheme(shellBgIndigo);
+    expect(bg.theme!.id, shellBgIndigo);
+    await bg.setTheme(shellBgRandom);
+    expect(encodeShellBgTheme(bg.theme!), second);
+  });
+
+  test('未生成过随机时选 random 不写入且非法存量回退默认', () async {
+    await bg.init();
+    await bg.setTheme(shellBgRandom);
+    expect(bg.themeId, shellBgAmber);
+    expect(await db.setting(bgThemeSettingKey), '');
+    await db.setSetting(bgThemeSettingKey, shellBgRandom);
+    await db.setSetting(bgRandomSettingKey, 'bogus');
+    final next = await fresh();
+    expect(next.themeId, shellBgAmber);
+    expect(next.randomTheme, isNull);
   });
 
   test('范围切换落库且非法存量回退默认', () async {
