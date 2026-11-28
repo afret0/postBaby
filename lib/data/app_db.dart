@@ -42,6 +42,7 @@ class Requests extends Table {
   TextColumn get bodyMode => text().withDefault(const Constant('none'))();
   TextColumn get body => text().withDefault(const Constant(''))();
   TextColumn get description => text().withDefault(const Constant(''))();
+  TextColumn get folderPath => text().withDefault(const Constant('[]'))();
   IntColumn get sortKey => integer().nullable()();
   IntColumn get createAt => integer()();
   IntColumn get updateAt => integer()();
@@ -178,6 +179,17 @@ class KvEntry {
         .toList();
   }
 
+  static List<String> decodeFolderPath(String raw) {
+    if (raw.isEmpty) {
+      return [];
+    }
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) {
+      return [];
+    }
+    return [for (final segment in decoded) '$segment'];
+  }
+
   static String listToJson(List<KvEntry> entries) =>
       jsonEncode(entries.map((e) => e.toJson()).toList());
 }
@@ -212,9 +224,11 @@ class AppDb extends _$AppDb {
   static const lastRequestKeyPrefix = 'lastRequest:';
   static const activeEnvKeyPrefix = 'activeEnv:';
   static const collapsedCollectionKeyPrefix = 'collectionCollapsed:';
+  static const collapsedFolderKeyPrefix = 'folderCollapsed:';
   static const paneWidthListKey = 'paneWidth:list';
   static const snippetOpenKey = 'snippetOpen';
   static const snippetLangKey = 'snippetLang';
+  static const snippetWidthKey = 'paneWidth:snippet';
   static const requestTimeoutSecKey = 'requestTimeoutSec';
   static const followRedirectsKey = 'followRedirects';
   static const docsServerUrlKey = 'docsServerUrl';
@@ -287,7 +301,7 @@ class AppDb extends _$AppDb {
       );
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -297,6 +311,9 @@ class AppDb extends _$AppDb {
         onUpgrade: (m, from, to) async {
           if (from < 2) {
             await m.createTable(historyEntries);
+          }
+          if (from < 3) {
+            await m.addColumn(requests, requests.folderPath);
           }
         },
       );
@@ -642,7 +659,9 @@ class AppDb extends _$AppDb {
     await (delete(collections)..where((t) => t.id.equals(id))).go();
     await (delete(publishes)..where((t) => t.collectionId.equals(id))).go();
     await (delete(settings)
-          ..where((t) => t.key.equals('$collapsedCollectionKeyPrefix$id')))
+          ..where((t) =>
+              t.key.equals('$collapsedCollectionKeyPrefix$id') |
+              t.key.like('$collapsedFolderKeyPrefix$id/%')))
         .go();
   }
 
@@ -724,6 +743,7 @@ class AppDb extends _$AppDb {
         'bodyMode': r.bodyMode,
         'body': r.body,
         'description': r.description,
+        'folderPath': r.folderPath,
         'sortKey': r.sortKey,
         'createAt': r.createAt,
       };

@@ -32,6 +32,7 @@ class AppState extends ChangeNotifier {
   List<Environment> environments = [];
   List<KvEntry> globals = [];
   Set<String> collapsedCollections = {};
+  Set<String> collapsedFolders = {};
 
   String? workspaceId;
   String? collectionId;
@@ -127,6 +128,7 @@ class AppState extends ChangeNotifier {
       requests = [];
       environments = [];
       collapsedCollections = {};
+      collapsedFolders = {};
       return;
     }
     collections = await db.collectionsOf(id);
@@ -140,6 +142,15 @@ class AppState extends ChangeNotifier {
                 '${AppDb.collapsedCollectionKeyPrefix}${collection.id}') ==
             'true')
           collection.id,
+    };
+    final allSettings = await db.settingsMap();
+    collapsedFolders = {
+      for (final collection in collections)
+        for (final entry in allSettings.entries)
+          if (entry.key.startsWith(
+                  '${AppDb.collapsedFolderKeyPrefix}${collection.id}/') &&
+              entry.value == 'true')
+            entry.key.substring(AppDb.collapsedFolderKeyPrefix.length),
     };
     environments = await db.environmentsOf(id);
     globals = await db.globalVars();
@@ -294,6 +305,19 @@ class AppState extends ChangeNotifier {
     developer.log('done, 集合折叠切换, id: $id, collapsed: $collapsed');
   }
 
+  Future<void> toggleFolderCollapsed(String key) async {
+    final collapsed = !collapsedFolders.contains(key);
+    if (collapsed) {
+      collapsedFolders.add(key);
+    } else {
+      collapsedFolders.remove(key);
+    }
+    await db.setSetting('${AppDb.collapsedFolderKeyPrefix}$key',
+        collapsed ? 'true' : 'false');
+    notifyListeners();
+    developer.log('done, 文件夹折叠切换, key: $key, collapsed: $collapsed');
+  }
+
   Future<void> collapseAllCollections() async {
     final added = [
       for (final collection in collections)
@@ -413,6 +437,7 @@ class AppState extends ChangeNotifier {
       bodyMode: source.first.bodyMode,
       body: source.first.body,
       description: source.first.description,
+      folderPath: source.first.folderPath,
       updateAt: db.clock(),
     ));
     final ws = workspaceId;

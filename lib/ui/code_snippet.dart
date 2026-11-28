@@ -145,9 +145,10 @@ class CodeSnippetPane extends StatelessWidget {
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(spaceMd, spaceXs, spaceMd, spaceSm),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: _languagePicker(tokens, language),
+          child: Row(
+            children: [
+              Flexible(child: _languagePicker(tokens, language)),
+            ],
           ),
         ),
         Container(height: 1, color: tokens.hairline),
@@ -209,8 +210,7 @@ class CodeSnippetPane extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 190),
+              Flexible(
                 child: Text(
                   language.label,
                   overflow: TextOverflow.ellipsis,
@@ -227,51 +227,48 @@ class CodeSnippetPane extends StatelessWidget {
 
   Widget _codeArea(String snippet, PbTokens tokens) {
     final lines = snippet.split('\n');
-    final gutterWidth = 18.0 + lines.length.toString().length * 8.0;
+    final gutterWidth = 14.0 + lines.length.toString().length * 8.0;
+    final codeStyle = TextStyle(
+      fontFamily: monoFamily,
+      fontFamilyFallback: cjkMonoFallback,
+      fontSize: textMono,
+      height: monoLineHeight,
+      color: tokens.ink,
+    );
+    final numberStyle = codeStyle.copyWith(
+        color: tokens.inkFaint.withValues(alpha: 0.6));
     return Scrollbar(
       child: SingleChildScrollView(
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: SelectionArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(0, spaceSm, spaceMd, spaceMd),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SelectionContainer.disabled(
-                    child: SizedBox(
-                      width: gutterWidth,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          for (var i = 0; i < lines.length; i++)
-                            Text(
-                              '${i + 1}',
-                              style: TextStyle(
-                                fontFamily: monoFamily,
-                                fontFamilyFallback: cjkMonoFallback,
-                                fontSize: textMono,
-                                height: monoLineHeight,
-                                color: tokens.inkFaint.withValues(alpha: 0.6),
-                              ),
-                            ),
-                        ],
+        child: SelectionArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(0, spaceSm, spaceMd, spaceMd),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < lines.length; i++)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SelectionContainer.disabled(
+                        child: SizedBox(
+                          width: gutterWidth,
+                          child: Text('${i + 1}',
+                              textAlign: TextAlign.end, style: numberStyle),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: spaceSm),
+                      Expanded(
+                        child: Text.rich(
+                          TextSpan(
+                              children:
+                                  highlightSnippetSpans(lines[i], tokens)),
+                          softWrap: true,
+                          style: codeStyle,
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: spaceSm),
-                  Text.rich(
-                    TextSpan(children: highlightSnippetSpans(snippet, tokens)),
-                    style: TextStyle(
-                      fontFamily: monoFamily,
-                      fontFamilyFallback: cjkMonoFallback,
-                      fontSize: textMono,
-                      height: monoLineHeight,
-                      color: tokens.ink,
-                    ),
-                  ),
-                ],
-              ),
+              ],
             ),
           ),
         ),

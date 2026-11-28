@@ -12,6 +12,7 @@ import '../state/app_state.dart';
 import 'code_snippet.dart';
 import 'conflict_dialog.dart';
 import 'env_manager.dart';
+import 'folder_tree.dart';
 import 'history_dialog.dart';
 import 'publish_dialog.dart';
 import 'request_editor.dart';
@@ -32,6 +33,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   double _listWidth = 300;
+  double? _snippetWidth;
   double _editorRatio = 0.52;
   bool _narrowDetail = false;
   final TextEditingController _searchController = TextEditingController();
@@ -59,10 +61,24 @@ class _HomePageState extends State<HomePage> {
         _listWidth = list.clamp(220.0, 480.0);
       });
     }
+    final snippet =
+        double.tryParse(await state.db.setting(AppDb.snippetWidthKey));
+    if (mounted && snippet != null) {
+      setState(() {
+        _snippetWidth = snippet.clamp(240.0, 560.0);
+      });
+    }
   }
 
   void _savePaneWidths() {
     state.db.setSetting(AppDb.paneWidthListKey, '${_listWidth.round()}');
+  }
+
+  void _saveSnippetWidth() {
+    final width = _snippetWidth;
+    if (width != null) {
+      state.db.setSetting(AppDb.snippetWidthKey, '${width.round()}');
+    }
   }
 
   @override
@@ -91,7 +107,8 @@ class _HomePageState extends State<HomePage> {
 
   Widget _wideBody(PbTokens tokens, double maxWidth) {
     final snippetVisible = state.snippetOpen;
-    final snippetWidth = (maxWidth * 0.30).clamp(240.0, 340.0);
+    final snippetWidth =
+        _snippetWidth ?? (maxWidth * 0.30).clamp(240.0, 340.0).toDouble();
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -105,7 +122,16 @@ class _HomePageState extends State<HomePage> {
           onEnd: _savePaneWidths,
         ),
         Expanded(child: _detail(tokens, snugRight: snippetVisible)),
-        if (snippetVisible)
+        if (snippetVisible) ...[
+          _dragHandle(
+            key: const Key('snippetWidthHandle'),
+            onDrag: (dx) {
+              setState(() {
+                _snippetWidth = (snippetWidth - dx).clamp(240.0, 560.0);
+              });
+            },
+            onEnd: _saveSnippetWidth,
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(0, spaceXs, spaceMd, spaceMd),
             child: SizedBox(
@@ -113,6 +139,7 @@ class _HomePageState extends State<HomePage> {
               child: _panelCard(CodeSnippetPane(state: state), tokens),
             ),
           ),
+        ],
       ],
     );
   }
@@ -151,11 +178,13 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _dragHandle({
+    Key? key,
     required ValueChanged<double> onDrag,
     required VoidCallback onEnd,
   }) {
     final tokens = pbOf(context);
     return MouseRegion(
+      key: key,
       cursor: SystemMouseCursors.resizeColumn,
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
@@ -624,7 +653,86 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
         if (!collapsed)
-          for (final request in items) _requestItem(request, tokens),
+          ..._folderChildren(
+              collection, buildFolderTree(items), tokens, 0),
+      ],
+    );
+  }
+
+  List<Widget> _folderChildren(Collection collection, FolderNode node,
+      PbTokens tokens, int depth) {
+    return [
+      for (final child in node.children)
+        if (child is FolderNode)
+          _folderSection(collection, child, tokens, depth)
+        else
+          _requestItem(child as Request, tokens, depth: depth),
+    ];
+  }
+
+  Widget _folderSection(Collection collection, FolderNode node,
+      PbTokens tokens, int depth) {
+    final stateKey = '${collection.id}/${node.key}';
+    final collapsed =
+        _searchQuery.isEmpty && state.collapsedFolders.contains(stateKey);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(radiusSm + 1),
+          child: InkWell(
+            mouseCursor: WidgetStateMouseCursor.clickable,
+            borderRadius: BorderRadius.circular(radiusSm + 1),
+            onTap: () => state.toggleFolderCollapsed(stateKey),
+            child: Padding(
+              padding: EdgeInsets.only(
+                  left: spaceSm + 2 + depth * 14, bottom: 2),
+              child: SizedBox(
+                height: 30,
+                child: Row(
+                  children: [
+                    Icon(
+                        collapsed
+                            ? Icons.chevron_right
+                            : Icons.expand_more,
+                        size: 15,
+                        color: tokens.inkFaint),
+                    const SizedBox(width: 2),
+                    Icon(Icons.folder_outlined,
+                        size: 14, color: tokens.inkFaint),
+                    const SizedBox(width: spaceSm - 1),
+                    Expanded(
+                      child: Text(
+                        node.name,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: textBody,
+                          fontWeight: FontWeight.w500,
+                          color: tokens.inkMuted,
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(right: spaceSm),
+                      child: Text(
+                        '${node.totalCount}',
+                        style: TextStyle(
+                          fontFamily: monoFamily,
+                          fontFamilyFallback: cjkMonoFallback,
+                          fontSize: textCaption,
+                          color: tokens.inkFaint,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (!collapsed)
+          ..._folderChildren(collection, node, tokens, depth + 1),
       ],
     );
   }
@@ -714,10 +822,11 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Widget _requestItem(Request request, PbTokens tokens) {
+  Widget _requestItem(Request request, PbTokens tokens, {int depth = 0}) {
     final selected = request.id == state.requestId;
+    final indent = spaceSm + 2 + depth * 14;
     final row = Padding(
-      padding: const EdgeInsets.only(left: spaceSm + 2, bottom: 2),
+      padding: EdgeInsets.only(left: indent, bottom: 2),
       child: Material(
         color: selected ? tokens.accentSoft : Colors.transparent,
         borderRadius: BorderRadius.circular(radiusSm + 1),
@@ -770,7 +879,7 @@ class _HomePageState extends State<HomePage> {
       children: [
         item,
         Positioned(
-          left: spaceSm + 2,
+          left: indent,
           top: 7,
           bottom: 9,
           child: IgnorePointer(

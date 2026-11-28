@@ -101,6 +101,7 @@ class RemoteRequest {
     required this.name,
     this.method = 'GET',
     this.url = '',
+    this.folderPath = '[]',
     this.sortKey,
     required this.createAt,
     required this.updateAt,
@@ -114,6 +115,9 @@ class RemoteRequest {
         name: json['name'] as String? ?? '',
         method: json['method'] as String? ?? 'GET',
         url: json['url'] as String? ?? '',
+        folderPath: json['folderPath'] is String
+            ? json['folderPath'] as String
+            : jsonEncode(json['folderPath'] ?? []),
         sortKey: json['sortKey'] == null ? null : _asInt(json['sortKey']),
         createAt: _asInt(json['createAt'] ?? 0),
         updateAt: _asInt(json['updateAt'] ?? 0),
@@ -126,6 +130,7 @@ class RemoteRequest {
   final String name;
   final String method;
   final String url;
+  final String folderPath;
   final int? sortKey;
   final int createAt;
   final int updateAt;
@@ -138,6 +143,7 @@ class RemoteRequest {
         'name': name,
         'method': method,
         'url': url,
+        if (folderPath != '[]') 'folderPath': folderPath,
         if (sortKey != null) 'sortKey': sortKey,
         'createAt': createAt,
         'updateAt': updateAt,

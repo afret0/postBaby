@@ -24,6 +24,7 @@ Request _request({
       bodyMode: bodyMode,
       body: body,
       description: '',
+      folderPath: '[]',
       createAt: 0,
       updateAt: 0,
     );

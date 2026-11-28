@@ -362,6 +362,7 @@ class SyncEngine extends ChangeNotifier {
         'name': r.name,
         'method': r.method,
         'url': r.url,
+        if (r.folderPath != '[]') 'folderPath': r.folderPath,
         if (r.sortKey != null) 'sortKey': r.sortKey,
         'createAt': r.createAt,
         'updateAt': r.updateAt,
@@ -769,6 +770,7 @@ class SyncEngine extends ChangeNotifier {
           bodyMode: resolvedRow.bodyMode,
           body: merged,
           description: resolvedRow.description,
+          folderPath: resolvedMeta['folderPath'] as String? ?? '[]',
           sortKey: resolvedMeta['sortKey'] as int?,
           createAt: local.createAt,
           updateAt: mergedUpdateAt,
@@ -896,6 +898,7 @@ class SyncEngine extends ChangeNotifier {
       bodyMode: payload['bodyMode'] as String? ?? 'none',
       body: payload['body'] as String? ?? '',
       description: payload['description'] as String? ?? '',
+      folderPath: rawList(meta['folderPath']),
       sortKey: meta['sortKey'] as int?,
       createAt: _asInt(meta['createAt']),
       updateAt: _asInt(meta['updateAt']),
@@ -1208,6 +1211,9 @@ class SyncEngine extends ChangeNotifier {
         description: useRemoteMeta
             ? remotePayload['description'] as String? ?? ''
             : local.description,
+        folderPath: useRemoteMeta
+            ? meta!['folderPath'] as String? ?? '[]'
+            : local.folderPath,
         sortKey: useRemoteMeta ? meta!['sortKey'] as int? : local.sortKey,
         createAt: local.createAt,
         updateAt: db.clock(),

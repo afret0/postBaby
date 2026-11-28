@@ -13,6 +13,7 @@ Request _request(String id, String name, String url) => Request(
   bodyMode: 'none',
   body: '',
   description: '',
+  folderPath: '[]',
   createAt: 0,
   updateAt: 0,
 );

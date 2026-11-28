@@ -80,7 +80,8 @@ class PostmanCodec {
   }
 
   static Request _requestFromItem(
-      Map item, String collectionId, int now, int order) {
+      Map item, String collectionId, int now, int order,
+      {List<String> folderPath = const []}) {
     final request = item['request'];
     String method = 'GET';
     String url = '';
@@ -157,6 +158,7 @@ class PostmanCodec {
       bodyMode: bodyMode,
       body: body,
       description: description,
+      folderPath: jsonEncode(folderPath),
       sortKey: order,
       createAt: now,
       updateAt: now,
@@ -168,22 +170,25 @@ class PostmanCodec {
     String collectionId,
     List<Request> requests,
     List<String> skipped,
-    int now,
-  ) {
-    var order = requests.length;
+    int now, [
+    List<String> folderPath = const [],
+  ]) {
     for (final item in items) {
       if (item is! Map) {
         continue;
       }
       final children = item['item'];
       if (children is List) {
+        final path = [...folderPath, '${item['name'] ?? ''}'];
         developer.log(
-            'hit, Postman 文件夹展平进集合, folder: ${item['name'] ?? ''}, children: ${children.length}');
-        _walkItems(children, collectionId, requests, skipped, now);
+            'hit, Postman 文件夹保留层级, folder: ${path.join('/')}, children: ${children.length}');
+        _walkItems(children, collectionId, requests, skipped, now, path);
         continue;
       }
       if (item.containsKey('request')) {
-        requests.add(_requestFromItem(item, collectionId, now, order++));
+        requests.add(_requestFromItem(
+            item, collectionId, now, requests.length,
+            folderPath: folderPath));
       } else {
         skipped.add('${item['name'] ?? 'unknown'}');
       }
@@ -372,6 +377,49 @@ class PostmanCodec {
 
     final sorted = [...requests]
       ..sort((a, b) => (a.sortKey ?? 0).compareTo(b.sortKey ?? 0));
+    final rootItems = <Map<String, dynamic>>[];
+    final folderNodes = <String, Map<String, dynamic>>{};
+    List<Map<String, dynamic>> itemsFor(List<String> path) {
+      if (path.isEmpty) {
+        return rootItems;
+      }
+      final key = jsonEncode(path);
+      final existing = folderNodes[key];
+      if (existing != null) {
+        return (existing['item'] as List).cast<Map<String, dynamic>>();
+      }
+      final node = <String, dynamic>{
+        'name': path.last,
+        'item': <Map<String, dynamic>>[],
+      };
+      folderNodes[key] = node;
+      itemsFor(path.sublist(0, path.length - 1)).add(node);
+      return (node['item'] as List).cast<Map<String, dynamic>>();
+    }
+
+    for (final r in sorted) {
+      final path = KvEntry.decodeFolderPath(r.folderPath);
+      itemsFor(path).add({
+        'name': r.name,
+        'request': {
+          'method': r.method,
+          'header': [
+            for (final entry in KvEntry.listFromJson(r.headers))
+              {
+                'key': entry.key,
+                'value': entry.value,
+                if (!entry.enabled) 'disabled': true,
+                if (entry.description.isNotEmpty)
+                  'description': entry.description,
+              },
+          ],
+          'url': urlOf(r),
+          if (bodyOf(r) != null) 'body': bodyOf(r),
+          if (r.description.isNotEmpty) 'description': r.description,
+        },
+        'response': [],
+      });
+    }
     return {
       'info': {
         '_postman_id': collection.id,
@@ -380,29 +428,7 @@ class PostmanCodec {
           'description': collection.description,
         'schema': collectionSchema,
       },
-      'item': [
-        for (final r in sorted)
-          {
-            'name': r.name,
-            'request': {
-              'method': r.method,
-              'header': [
-                for (final entry in KvEntry.listFromJson(r.headers))
-                  {
-                    'key': entry.key,
-                    'value': entry.value,
-                    if (!entry.enabled) 'disabled': true,
-                    if (entry.description.isNotEmpty)
-                      'description': entry.description,
-                  },
-              ],
-              'url': urlOf(r),
-              if (bodyOf(r) != null) 'body': bodyOf(r),
-              if (r.description.isNotEmpty) 'description': r.description,
-            },
-            'response': [],
-          },
-      ],
+      'item': rootItems,
     };
   }
 

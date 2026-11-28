@@ -42,6 +42,7 @@ type mRequest struct {
 	Name         string `json:"name"`
 	Method       string `json:"method"`
 	URL          string `json:"url"`
+	FolderPath   string `json:"folderPath,omitempty"`
 	SortKey      *int64 `json:"sortKey,omitempty"`
 	CreateAt     int64  `json:"createAt"`
 	UpdateAt     int64  `json:"updateAt"`
