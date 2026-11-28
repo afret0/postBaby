@@ -15,6 +15,7 @@ import 'env_manager.dart';
 import 'history_dialog.dart';
 import 'publish_dialog.dart';
 import 'request_editor.dart';
+import 'request_search.dart';
 import 'response_viewer.dart';
 import 'settings_dialog.dart';
 import 'theme.dart';
@@ -33,6 +34,8 @@ class _HomePageState extends State<HomePage> {
   double _listWidth = 300;
   double _editorRatio = 0.52;
   bool _narrowDetail = false;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
 
   AppState get state => widget.state;
 
@@ -40,6 +43,12 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _loadPaneWidths();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadPaneWidths() async {
@@ -194,6 +203,13 @@ class _HomePageState extends State<HomePage> {
           ),
           const SizedBox(width: spaceMd),
           _workspaceSwitcher(tokens),
+          const SizedBox(width: spaceSm),
+          Flexible(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 240),
+              child: _requestSearchBox(tokens),
+            ),
+          ),
           const Spacer(),
           InkWell(
             mouseCursor: WidgetStateMouseCursor.clickable,
@@ -394,6 +410,53 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Widget _requestSearchBox(PbTokens tokens) {
+    return Container(
+      height: 32,
+      padding: const EdgeInsets.only(left: spaceSm + 2),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        border: Border.all(color: tokens.hairline),
+        borderRadius: BorderRadius.circular(radiusSm),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.search, size: 15, color: tokens.inkFaint),
+          const SizedBox(width: spaceSm - 1),
+          Expanded(
+            child: TextField(
+              controller: _searchController,
+              onChanged: (value) {
+                setState(() => _searchQuery = normalizeRequestQuery(value));
+              },
+              textAlignVertical: TextAlignVertical.center,
+              style: TextStyle(fontSize: textSmall, color: tokens.ink),
+              decoration: InputDecoration(
+                isDense: true,
+                isCollapsed: true,
+                hintText: '搜索接口',
+                hintStyle:
+                    TextStyle(color: tokens.inkFaint, fontSize: textSmall),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+              ),
+            ),
+          ),
+          if (_searchController.text.isNotEmpty)
+            PbIconButton(
+              icon: Icons.close,
+              size: 14,
+              onPressed: () {
+                _searchController.clear();
+                setState(() => _searchQuery = '');
+              },
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _requestList(PbTokens tokens) {
     return Container(
       color: tokens.paper,
@@ -438,7 +501,15 @@ class _HomePageState extends State<HomePage> {
                         style: TextStyle(
                             color: tokens.inkFaint, fontSize: textBody)),
                   )
-                : ListView(
+                : _searchQuery.isNotEmpty &&
+                        filterRequestsByQuery(state.requests, _searchQuery)
+                            .isEmpty
+                    ? Center(
+                        child: Text('无匹配接口',
+                            style: TextStyle(
+                                color: tokens.inkFaint, fontSize: textBody)),
+                      )
+                    : ListView(
                     padding:
                         const EdgeInsets.fromLTRB(spaceSm, spaceXs, spaceSm, spaceMd),
                     children: [
@@ -453,9 +524,12 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _collectionSection(Collection collection, PbTokens tokens) {
-    final items = state.requests
-        .where((r) => r.collectionId == collection.id)
-        .toList();
+    final items = filterRequestsByQuery(
+        state.requests.where((r) => r.collectionId == collection.id),
+        _searchQuery);
+    if (_searchQuery.isNotEmpty && items.isEmpty) {
+      return const SizedBox.shrink();
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -524,10 +598,13 @@ class _HomePageState extends State<HomePage> {
                         await showPublishDialog(context, state, collection);
                       }
                     case 'delete':
+                      final total = state.requests
+                          .where((r) => r.collectionId == collection.id)
+                          .length;
                       final ok = await confirmDanger(context,
                           title: '删除集合',
                           message:
-                              '删除「${collection.name}」及其 ${items.length} 个请求？删除会同步到其它设备。');
+                              '删除「${collection.name}」及其 $total 个请求？删除会同步到其它设备。');
                       if (ok) {
                         await state.deleteCollection(collection.id);
                       }
