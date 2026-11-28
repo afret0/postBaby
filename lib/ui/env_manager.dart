@@ -165,37 +165,42 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
                         spaceMd, spaceSm, spaceSm, spaceSm),
                     child: Row(
                       children: [
-                        Expanded(
-                          child: _globalsSelected
-                              ? Text('全局变量（所有空间可用）',
-                                  style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                      color: tokens.ink))
-                              : env == null
-                                  ? Text('选择一个环境',
-                                      style: TextStyle(
-                                          fontSize: 14,
-                                          color: tokens.inkFaint))
-                                  : TextField(
-                                      controller: TextEditingController(
-                                          text: env.name),
-                                      onSubmitted: (name) {
-                                        if (name.trim().isNotEmpty) {
-                                          _draftName = name.trim();
-                                          _persist();
-                                        }
-                                      },
-                                      style: TextStyle(
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w600,
-                                          color: tokens.ink),
-                                      decoration:
-                                          const InputDecoration(
-                                              isDense: true,
-                                              border: InputBorder.none),
-                                    ),
-                        ),
+                        if (_globalsSelected)
+                          Text('全局变量（所有空间可用）',
+                              style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: tokens.ink))
+                        else if (env == null)
+                          Text('选择一个环境',
+                              style: TextStyle(
+                                  fontSize: 14, color: tokens.inkFaint))
+                        else
+                          SizedBox(
+                            width: 260,
+                            child: TextField(
+                              controller: TextEditingController(
+                                  text: env.name),
+                              onSubmitted: (name) {
+                                if (name.trim().isNotEmpty) {
+                                  _draftName = name.trim();
+                                  _persist();
+                                }
+                              },
+                              style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: tokens.ink),
+                              decoration: const InputDecoration(
+                                  isDense: true,
+                                  border: InputBorder.none),
+                            ),
+                          ),
+                        if (!_globalsSelected && env != null) ...[
+                          const SizedBox(width: spaceSm),
+                          _activateButton(env, tokens),
+                        ],
+                        const Spacer(),
                         PbIconButton(
                           icon: Icons.history_outlined,
                           tooltip: '历史版本',
@@ -216,28 +221,7 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
                             }
                           },
                         ),
-                        if (!_globalsSelected && env != null) ...[
-                          PbIconButton(
-                            icon: state.activeEnvId == env.id
-                                ? Icons.check_circle
-                                : Icons.radio_button_unchecked,
-                            tooltip: state.activeEnvId == env.id
-                                ? '当前激活'
-                                : '设为激活环境',
-                            color: state.activeEnvId == env.id
-                                ? tokens.accentText
-                                : null,
-                            onPressed: () async {
-                              await _persist();
-                              await state.setActiveEnv(
-                                  state.activeEnvId == env.id
-                                      ? null
-                                      : env.id);
-                              if (mounted) {
-                                setState(() {});
-                              }
-                            },
-                          ),
+                        if (!_globalsSelected && env != null)
                           PbIconButton(
                             icon: Icons.delete_outline,
                             tooltip: '删除环境',
@@ -261,7 +245,6 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
                               }
                             },
                           ),
-                        ],
                         PbIconButton(
                           icon: Icons.close,
                           tooltip: '关闭',
@@ -305,6 +288,57 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
         ),
       ),
     );
+  }
+
+  Widget _activateButton(Environment env, PbTokens tokens) {
+    final active = state.activeEnvId == env.id;
+    Future<void> toggle() async {
+      await _persist();
+      await state.setActiveEnv(active ? null : env.id);
+      if (mounted) {
+        setState(() {});
+      }
+    }
+
+    const labelStyle =
+        TextStyle(fontSize: textSmall, fontWeight: FontWeight.w600);
+    final shape = WidgetStatePropertyAll(RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radiusSm)));
+    final button = active
+        ? FilledButton.tonalIcon(
+            onPressed: toggle,
+            icon: const Icon(Icons.check_circle, size: 16),
+            label: const Text('已激活', style: labelStyle),
+            style: ButtonStyle(
+              backgroundColor: WidgetStatePropertyAll(tokens.accentSoft),
+              foregroundColor: WidgetStatePropertyAll(tokens.accentText),
+              minimumSize: const WidgetStatePropertyAll(Size(88, 32)),
+              padding: const WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: spaceMd)),
+              shape: shape,
+            ),
+          )
+        : OutlinedButton.icon(
+            onPressed: toggle,
+            icon: const Icon(Icons.radio_button_unchecked, size: 16),
+            label: const Text('激活', style: labelStyle),
+            style: ButtonStyle(
+              foregroundColor: WidgetStatePropertyAll(tokens.ink),
+              side: WidgetStatePropertyAll(
+                  BorderSide(color: tokens.hairline)),
+              minimumSize: const WidgetStatePropertyAll(Size(88, 32)),
+              padding: const WidgetStatePropertyAll(
+                  EdgeInsets.symmetric(horizontal: spaceMd)),
+              shape: shape,
+            ),
+          );
+    if (!active) {
+      return button;
+    }
+    return Tooltip(
+        message: '点击取消激活',
+        waitDuration: const Duration(milliseconds: 600),
+        child: button);
   }
 
   Widget _sideItem({
