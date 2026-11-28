@@ -204,13 +204,15 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(width: spaceMd),
           _workspaceSwitcher(tokens),
           const SizedBox(width: spaceSm),
-          Flexible(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 240),
-              child: _requestSearchBox(tokens),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 240),
+                child: _requestSearchBox(tokens),
+              ),
             ),
           ),
-          const Spacer(),
           InkWell(
             mouseCursor: WidgetStateMouseCursor.clickable,
             onTap: () => showEnvManager(context, state),
