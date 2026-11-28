@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -29,6 +31,7 @@ Future<void> main() async {
   await sync.init();
   final state = AppState(db, sync);
   await state.init();
+  activeWindowSession?.onCloseFlush = state.flushPendingSave;
   final bg = BgState(db);
   await bg.init();
   developer.log('done, postBaby 启动完成');
@@ -58,10 +61,18 @@ class PbApp extends StatefulWidget {
 
 class _PbAppState extends State<PbApp> {
   final FocusNode _shortcutFocus = FocusNode(debugLabel: 'settingsShortcut');
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onExitRequested: () async {
+        developer.log('hit, 应用退出前先落盘未保存修改');
+        await widget.state.flushPendingSave();
+        return AppExitResponse.exit;
+      },
+    );
     widget.state.addListener(_onChanged);
     widget.state.sync.addListener(_onChanged);
     widget.bg?.addListener(_onChanged);
@@ -78,6 +89,7 @@ class _PbAppState extends State<PbApp> {
     widget.state.removeListener(_onChanged);
     widget.state.sync.removeListener(_onChanged);
     widget.bg?.removeListener(_onChanged);
+    _lifecycle.dispose();
     _shortcutFocus.dispose();
     super.dispose();
   }
@@ -107,6 +119,17 @@ class _PbAppState extends State<PbApp> {
       bg: widget.bg,
       routeSettings: const RouteSettings(name: 'settings'),
     );
+  }
+
+  void _saveShortcut() {
+    final state = widget.state;
+    final request = state.openRequest;
+    if (request == null) {
+      developer.log('skip, Cmd/Ctrl+S 没有打开的请求');
+      return;
+    }
+    developer.log('hit, Cmd/Ctrl+S 保存, requestId: ${request.id}');
+    unawaited(state.flushPendingSave());
   }
 
   bool get _nativeDesktop {
@@ -145,6 +168,12 @@ class _PbAppState extends State<PbApp> {
               control: !meta,
               includeRepeats: false,
             ): _openSettingsShortcut,
+            SingleActivator(
+              LogicalKeyboardKey.keyS,
+              meta: meta,
+              control: !meta,
+              includeRepeats: false,
+            ): _saveShortcut,
           },
           child: Focus(
             focusNode: _shortcutFocus,

@@ -113,6 +113,8 @@ void main() {
     ));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle(const Duration(seconds: 1));
+    await tester.ensureVisible(find.text('立即同步'));
+    await tester.pumpAndSettle(const Duration(seconds: 1));
     await tester.tap(find.text('立即同步'));
     await tester.pumpAndSettle(const Duration(seconds: 1));
     expect(find.text('同步完成'), findsOneWidget);

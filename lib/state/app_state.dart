@@ -51,6 +51,8 @@ class AppState extends ChangeNotifier {
   bool sending = false;
   bool _cancelRequested = false;
   ThemeMode themeMode = ThemeMode.system;
+  bool autoSave = true;
+  bool requestDirty = false;
   bool snippetOpen = true;
   bool snippetCollapsed = false;
   String snippetLang = 'curl';
@@ -67,6 +69,8 @@ class AppState extends ChangeNotifier {
       'dark' => ThemeMode.dark,
       _ => ThemeMode.system,
     };
+    autoSave =
+        await db.setting(AppDb.autoSaveKey, fallback: 'true') != 'false';
     snippetOpen =
         await db.setting(AppDb.snippetOpenKey, fallback: 'true') != 'false';
     snippetCollapsed =
@@ -137,11 +141,17 @@ class AppState extends ChangeNotifier {
       if (current.isEmpty) {
         requestId = null;
         openRequest = null;
+        requestDirty = false;
       } else if (openRequest != null &&
           current.first.updateAt != openRequest!.updateAt) {
-        openRequest = current.first;
-        developer.log(
-            'hit, 打开中的请求被同步更新已刷新, requestId: $requestId');
+        if (requestDirty) {
+          developer.log(
+              'skip, 打开中的请求有未保存修改, 不被远端版本覆盖, requestId: $requestId');
+        } else {
+          openRequest = current.first;
+          developer.log(
+              'hit, 打开中的请求被同步更新已刷新, requestId: $requestId');
+        }
       }
     }
     notifyListeners();
@@ -156,6 +166,7 @@ class AppState extends ChangeNotifier {
       headerPresets = [];
       collapsedCollections = {};
       collapsedFolders = {};
+      requestDirty = false;
       return;
     }
     collections = await db.collectionsOf(id);
@@ -194,11 +205,22 @@ class AppState extends ChangeNotifier {
       collectionId =
           requests.firstWhere((r) => r.id == rememberedRequest).collectionId;
       requestId = rememberedRequest;
-      openRequest = requests.firstWhere((r) => r.id == rememberedRequest);
+      final index = requests.indexWhere((r) => r.id == rememberedRequest);
+      if (requestDirty &&
+          openRequest != null &&
+          openRequest!.id == rememberedRequest) {
+        requests[index] = openRequest!;
+        developer.log(
+            'skip, 重载工作空间保留未保存修改, requestId: $rememberedRequest');
+      } else {
+        openRequest = requests[index];
+        requestDirty = false;
+      }
     } else {
       collectionId = collections.isEmpty ? null : collections.first.id;
       requestId = null;
       openRequest = null;
+      requestDirty = false;
     }
     lastResult = null;
     lastPrepared = null;
@@ -242,9 +264,16 @@ class AppState extends ChangeNotifier {
       requests[index] = next;
     }
     _saveTimer?.cancel();
-    _saveTimer = Timer(const Duration(milliseconds: 500), () async {
-      await saveOpenRequestNow();
-    });
+    if (autoSave) {
+      _saveTimer = Timer(const Duration(milliseconds: 500), () async {
+        await saveOpenRequestNow();
+      });
+    } else {
+      if (!requestDirty) {
+        developer.log('hit, 手动保存模式产生未保存修改, requestId: ${next.id}');
+      }
+      requestDirty = true;
+    }
     notifyListeners();
   }
 
@@ -254,6 +283,7 @@ class AppState extends ChangeNotifier {
     if (current == null) {
       return;
     }
+    requestDirty = false;
     final stored = current.copyWith(updateAt: db.clock());
     openRequest = stored;
     final index = requests.indexWhere((r) => r.id == stored.id);
@@ -266,9 +296,23 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> flushPendingSave() async {
-    if (_saveTimer?.isActive ?? false) {
+    if ((_saveTimer?.isActive ?? false) || requestDirty) {
       await saveOpenRequestNow();
     }
+  }
+
+  Future<void> setAutoSave(bool enabled) async {
+    autoSave = enabled;
+    await db.setSetting(AppDb.autoSaveKey, enabled ? 'true' : 'false');
+    if (enabled) {
+      await flushPendingSave();
+    } else if (_saveTimer?.isActive ?? false) {
+      _saveTimer?.cancel();
+      requestDirty = true;
+      developer.log('hit, 关闭自动保存时防抖未落盘, 转为未保存修改, requestId: $requestId');
+    }
+    notifyListeners();
+    developer.log('done, 自动保存开关已切换, autoSave: $enabled');
   }
 
   static const _uuid = Uuid();
@@ -527,6 +571,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> createRequest(String collectionId, {String name = 'New Request'}) async {
+    await flushPendingSave();
     final id = await db.createRequest(collectionId, name: name);
     final ws = workspaceId;
     if (ws != null) {
@@ -580,6 +625,7 @@ class AppState extends ChangeNotifier {
     if (requestId == id) {
       requestId = null;
       openRequest = null;
+      requestDirty = false;
       lastResult = null;
     }
     notifyListeners();
@@ -587,6 +633,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> duplicateRequest(String id) async {
+    await flushPendingSave();
     final source = requests.where((r) => r.id == id).toList();
     if (source.isEmpty) {
       return;
@@ -732,7 +779,11 @@ class AppState extends ChangeNotifier {
     if (current == null || sending) {
       return;
     }
-    await saveOpenRequestNow();
+    if (autoSave) {
+      await saveOpenRequestNow();
+    } else {
+      developer.log('skip, 手动保存模式发送不落盘, requestId: ${current.id}');
+    }
     if (current.method == 'GRPC') {
       await _sendGrpc(current);
       return;

@@ -227,6 +227,22 @@ class _RequestEditorState extends State<RequestEditor>
               },
             ),
           ),
+          if (!state.autoSave)
+            Semantics(
+              label: '保存',
+              button: true,
+              child: PbIconButton(
+                icon: Icons.save_outlined,
+                color: state.requestDirty ? tokens.accentText : null,
+                onPressed: state.requestDirty
+                    ? () {
+                        developer.log(
+                            'hit, 手动保存按钮, requestId: ${request.id}');
+                        state.saveOpenRequestNow();
+                      }
+                    : null,
+              ),
+            ),
           PbIconButton(
             icon: Icons.history_outlined,
             tooltip: '历史版本',

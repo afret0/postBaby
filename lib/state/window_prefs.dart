@@ -105,6 +105,8 @@ class WindowSession {
   ListenerId? _listenerId;
   String? _lastSavedBounds;
   bool? _lastSavedMaximized;
+  Future<void> Function()? onCloseFlush;
+  bool _closing = false;
 
   static Future<WindowSession?> init(AppDb db) async {
     final window = WindowManager.instance.getCurrent();
@@ -147,6 +149,22 @@ class WindowSession {
   void _onEvent(WindowEvent event) {
     if (event.windowId != _windowId) return;
     switch (event) {
+      case WindowCloseRequestedEvent(:final request):
+        final flush = onCloseFlush;
+        if (!_closing && flush != null) {
+          final decision = request.defer();
+          if (decision == null) {
+            developer.log('skip, 关闭请求无法延迟, 尽力落盘不等待');
+            unawaited(flush());
+          } else {
+            _closing = true;
+            developer.log('hit, 窗口关闭前先落盘未保存修改');
+            unawaited(flush().whenComplete(() {
+              decision.accept();
+              decision.dispose();
+            }));
+          }
+        }
       case WindowMaximizedEvent():
         _maximized = true;
       case WindowRestoredEvent():

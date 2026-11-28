@@ -382,6 +382,7 @@ class AppDb extends _$AppDb {
   static const windowMaximizedKey = 'window:maximized';
   static const requestTimeoutSecKey = 'requestTimeoutSec';
   static const followRedirectsKey = 'followRedirects';
+  static const autoSaveKey = 'autoSave';
   static const docsServerUrlKey = 'docsServerUrl';
   static const docsServerTokenKey = 'docsServerToken';
   static const docsPublishKeyPrefix = 'docsPublish:';

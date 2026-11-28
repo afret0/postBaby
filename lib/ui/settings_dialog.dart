@@ -169,6 +169,14 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                               onTap: _pickBgShapes),
                         ],
                         const SectionLabel('请求'),
+                        _switchRow(
+                          label: '自动保存',
+                          value: state.autoSave,
+                          onChanged: (value) {
+                            state.setAutoSave(value);
+                            setState(() {});
+                          },
+                        ),
                         _fieldRow(
                           label: '超时（秒）',
                           controller: _controller(
