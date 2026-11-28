@@ -81,6 +81,22 @@ class _KvEditorState extends State<KvEditor> {
     widget.onChanged(_snapshot());
   }
 
+  void _addFromQuery() {
+    final key = widget.filterQuery.trim();
+    if (key.isEmpty) {
+      return;
+    }
+    setState(() {
+      final blankTail = _rows.isNotEmpty &&
+          _rows.last.key.text.isEmpty &&
+          _rows.last.value.text.isEmpty;
+      _rows.insert(blankTail ? _rows.length - 1 : _rows.length,
+          _Row.of(KvEntry(key: key)));
+      _ensureTrailingBlank();
+    });
+    widget.onChanged(_snapshot());
+  }
+
   void _removeRow(int index) {
     setState(() {
       _rows.removeAt(index).dispose();
@@ -190,8 +206,30 @@ class _KvEditorState extends State<KvEditor> {
         if (visible.isEmpty)
           Padding(
             padding: const EdgeInsets.all(spaceMd),
-            child: Text(filtering ? '无匹配变量' : '暂无变量',
-                style: TextStyle(color: tokens.inkFaint)),
+            child: filtering
+                ? Row(
+                    children: [
+                      Text('无匹配变量',
+                          style: TextStyle(color: tokens.inkFaint)),
+                      const SizedBox(width: spaceSm),
+                      Flexible(
+                        child: TextButton.icon(
+                          onPressed: _addFromQuery,
+                          icon: const Icon(Icons.add, size: 16),
+                          label: Text('添加「${widget.filterQuery.trim()}」',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: textSmall)),
+                          style: const ButtonStyle(
+                            minimumSize:
+                                WidgetStatePropertyAll(Size(0, 32)),
+                            padding: WidgetStatePropertyAll(
+                                EdgeInsets.symmetric(horizontal: spaceSm)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : Text('暂无变量', style: TextStyle(color: tokens.inkFaint)),
           ),
       ],
     );

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../data/app_db.dart';
@@ -30,9 +32,13 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
   String? _draftName;
   final TextEditingController _searchController = TextEditingController();
   String _varQuery = '';
+  final TextEditingController _nameController = TextEditingController();
+  Timer? _nameSaveTimer;
 
   @override
   void dispose() {
+    _nameSaveTimer?.cancel();
+    _nameController.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -45,6 +51,12 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
     _selectedEnvId = state.activeEnvId ??
         (state.environments.isEmpty ? null : state.environments.first.id);
     _globalsSelected = _selectedEnvId == null;
+    _syncNameField();
+  }
+
+  void _syncNameField() {
+    _nameSaveTimer?.cancel();
+    _nameController.text = _selectedEnv?.name ?? '';
   }
 
   Environment? get _selectedEnv {
@@ -65,16 +77,18 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
   }
 
   Future<void> _persist() async {
-    if (_draftVars == null) {
+    if (_draftVars == null && _draftName == null) {
       return;
     }
     if (_globalsSelected) {
-      await state.saveGlobals(_draftVars!);
+      if (_draftVars != null) {
+        await state.saveGlobals(_draftVars!);
+      }
     } else {
       final env = _selectedEnv;
       if (env != null) {
-        await state.saveEnvironmentVars(
-            env.id, _draftName ?? env.name, _draftVars!);
+        await state.saveEnvironmentVars(env.id, _draftName ?? env.name,
+            _draftVars ?? KvEntry.listFromJson(env.vars));
       }
     }
     _draftVars = null;
@@ -94,6 +108,7 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
       _selectedEnvId = globals ? null : envId;
       _searchController.clear();
       _varQuery = '';
+      _syncNameField();
     });
   }
 
@@ -153,6 +168,7 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
                               _selectedEnvId = state.environments.isEmpty
                                   ? null
                                   : state.environments.last.id;
+                              _syncNameField();
                             });
                           }
                         }
@@ -189,8 +205,16 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
                           SizedBox(
                             width: 260,
                             child: TextField(
-                              controller: TextEditingController(
-                                  text: env.name),
+                              controller: _nameController,
+                              onChanged: (name) {
+                                final trimmed = name.trim();
+                                _draftName =
+                                    trimmed.isEmpty ? null : trimmed;
+                                _nameSaveTimer?.cancel();
+                                _nameSaveTimer = Timer(
+                                    const Duration(milliseconds: 500),
+                                    _persist);
+                              },
                               onSubmitted: (name) {
                                 if (name.trim().isNotEmpty) {
                                   _draftName = name.trim();
@@ -250,6 +274,7 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
                                             : state.environments.first.id;
                                     _globalsSelected =
                                         _selectedEnvId == null;
+                                    _syncNameField();
                                   });
                                 }
                               }
@@ -297,7 +322,7 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
                               entries: _currentVars,
                               varsOf: state.effectiveVars,
                               onChanged: (vars) {
-                                _draftVars = vars;
+                                setState(() => _draftVars = vars);
                               },
                               showDescription: true,
                               filterQuery: _varQuery,

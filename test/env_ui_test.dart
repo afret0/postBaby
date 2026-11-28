@@ -43,6 +43,11 @@ void main() {
   final envSwitcher = find.ancestor(
       of: find.text('{}'), matching: find.byType(PopupMenuButton<String>));
 
+  Finder keyCellOf(String text) => find.byWidgetPredicate((w) =>
+      w is TextField &&
+      w.decoration?.hintText == 'Key' &&
+      w.controller?.text == text);
+
   testWidgets('顶栏环境下拉只切换激活，编辑走独立按钮', (tester) async {
     final state = await boot();
     await pumpHome(tester, state);
@@ -123,10 +128,40 @@ void main() {
     expect(find.widgetWithText(TextField, 'user_port'), findsOneWidget);
     expect(find.widgetWithText(TextField, 'host'), findsNothing);
 
-    await tester.enterText(searchField, 'zzz');
+    await tester.enterText(searchField, 'game-port');
     await tester.pumpAndSettle();
     expect(find.text('无匹配变量'), findsOneWidget);
     expect(find.text('匹配 0 条'), findsOneWidget);
+
+    await tester.tap(find.text('添加「game-port」'));
+    await tester.pumpAndSettle();
+    expect(keyCellOf('game-port'), findsOneWidget,
+        reason: '新行 key 预填查询词且命中过滤');
+    expect(find.text('匹配 1 条'), findsOneWidget);
+    expect(find.text('无匹配变量'), findsNothing);
+
+    final rowFields = find.descendant(
+        of: find
+            .ancestor(of: keyCellOf('game-port'), matching: find.byType(Row))
+            .first,
+        matching: find.byType(TextField));
+    expect(rowFields, findsNWidgets(3));
+    await tester.enterText(rowFields.at(1), '10099');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    final saved = KvEntry.listFromJson(
+        state.environments.firstWhere((e) => e.id == aId).vars);
+    expect(
+        saved.any((e) => e.key == 'game-port' && e.value == '10099'), isTrue,
+        reason: '搜索中添加的变量应随关闭落库');
+
+    await tester.tap(find.byTooltip('编辑环境变量'));
+    await tester.pumpAndSettle();
+    await tester.enterText(searchField, 'host');
+    await tester.pumpAndSettle();
+    expect(keyCellOf('user_port'), findsNothing);
 
     final searchBox = find
         .ancestor(of: searchField, matching: find.byType(Container))
@@ -134,8 +169,8 @@ void main() {
     await tester.tap(
         find.descendant(of: searchBox, matching: find.byIcon(Icons.close)));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(TextField, 'user_port'), findsOneWidget);
-    expect(find.widgetWithText(TextField, 'host'), findsOneWidget);
+    expect(keyCellOf('user_port'), findsOneWidget);
+    expect(keyCellOf('host'), findsOneWidget);
     expect(find.text('匹配 1 条'), findsNothing);
 
     await tester.enterText(searchField, 'host');
@@ -145,6 +180,38 @@ void main() {
     expect(
         tester.widget<TextField>(searchField).controller!.text, isEmpty,
         reason: '切环境应清空搜索');
+
+    await shutdown(state);
+  });
+
+  testWidgets('环境名编辑防抖自动保存，无需回车，搜索重建不丢改名', (tester) async {
+    final state = await boot();
+    await pumpHome(tester, state);
+    await tester.tap(find.byTooltip('编辑环境变量'));
+    await tester.pumpAndSettle();
+
+    final nameField = find.descendant(
+        of: find.byWidgetPredicate((w) => w is SizedBox && w.width == 260),
+        matching: find.byType(TextField));
+    final aId = state.environments.firstWhere((e) => e.name == 'A').id;
+
+    await tester.enterText(nameField, 'A-renamed');
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    expect(state.environments.firstWhere((e) => e.id == aId).name,
+        'A-renamed',
+        reason: '防抖到期应自动落库，无需回车');
+
+    await tester.enterText(nameField, 'A2');
+    final searchField = find.descendant(
+        of: find.byWidgetPredicate((w) => w is SizedBox && w.width == 240),
+        matching: find.byType(TextField));
+    await tester.enterText(searchField, 'host');
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    expect(state.environments.firstWhere((e) => e.id == aId).name, 'A2');
+    expect(tester.widget<TextField>(nameField).controller!.text, 'A2',
+        reason: '搜索触发的重建不得重置名称输入');
 
     await shutdown(state);
   });
