@@ -157,6 +157,22 @@ td.d { color: var(--ink-muted); }
   white-space: pre; user-select: text; background: var(--surface);
 }
 .snip-hint { padding: 16px 14px; color: var(--ink-faint); font-size: 12.5px; }
+.snip-toggle {
+  border: 1px solid var(--hairline); background: var(--surface);
+  border-radius: 6px; padding: 3px 8px; font-size: 11px; color: var(--ink-muted);
+  cursor: pointer; flex-shrink: 0; margin-left: auto; line-height: 1.4;
+}
+.snip-toggle:hover { border-color: var(--accent); color: var(--accent-text); }
+.snip-rail { display: none; cursor: pointer; user-select: none; }
+.rail-caret { color: var(--ink-faint); font-size: 12px; line-height: 1; }
+.rail-body { flex: 1; display: flex; align-items: center; }
+.rail-text { writing-mode: vertical-rl; letter-spacing: 3px; font-size: 11px; font-weight: 700; color: var(--ink-muted); }
+.snip-rail:hover .rail-caret, .snip-rail:hover .rail-text { color: var(--accent-text); }
+.req.snip-off { grid-template-columns: minmax(0, 1fr) 36px; }
+.req.snip-off .snippet { align-self: stretch; }
+.req.snip-off .snip-head, .req.snip-off .snip-code, .req.snip-off .snip-hint { display: none; }
+.req.snip-off .snip-handle { display: none; }
+.req.snip-off .snip-rail { display: flex; flex-direction: column; align-items: center; padding: 10px 0; min-height: 180px; }
 
 .grpc-fields { display: grid; grid-template-columns: 88px 1fr; gap: 4px 10px; font-size: 12.5px; }
 .grpc-fields .gk { color: var(--ink-faint); }
@@ -220,9 +236,13 @@ body.resizing * { cursor: col-resize !important; }
 @media (max-width: 1200px) { :root { --snip-w: 320px; } }
 @media (max-width: 1024px) {
   .req { grid-template-columns: 1fr; }
+  .req.snip-off { grid-template-columns: 1fr; }
   .snippet { position: static; }
   .snip-code { max-height: 380px; }
   .snip-handle { display: none; }
+  .req.snip-off .snip-rail { flex-direction: row; min-height: 0; padding: 8px 12px; gap: 8px; }
+  .req.snip-off .rail-body { flex: none; }
+  .req.snip-off .rail-text { writing-mode: horizontal-tb; letter-spacing: 1px; }
 }
 @media (max-width: 960px) {
   .sidebar { transform: translateX(-100%); transition: transform .16s ease; box-shadow: none; }
@@ -381,6 +401,10 @@ function responsesSection(item, id, copyStore) {
   return html;
 }
 
+function snipRail(id) {
+  return `<div class="snip-rail" data-snip="${id}" title="展开代码示例"><span class="rail-caret">«</span><span class="rail-body"><span class="rail-text">代码示例</span></span></div>`;
+}
+
 function renderSection(entry, copyStore, langOptions) {
   const { item, path, id } = entry;
   const req = requestOf(item);
@@ -401,16 +425,18 @@ function renderSection(entry, copyStore, langOptions) {
     if (!detail.trim()) detail = '<div class="desc" style="color:var(--ink-faint)">无参数与请求体</div>';
   }
   const snippet = isGrpc
-    ? `<aside class="snippet card"><div class="snip-head"><span class="snip-title">代码示例</span></div><div class="snip-hint">gRPC 请求暂不支持代码示例，可在 postBaby 客户端内直接发起调用。</div></aside>`
+    ? `<aside class="snippet card"><div class="snip-head"><span class="snip-title">代码示例</span><button class="snip-toggle" data-snip="${id}" title="收起">»</button></div><div class="snip-hint">gRPC 请求暂不支持代码示例，可在 postBaby 客户端内直接发起调用。</div>${snipRail(id)}</aside>`
     : `<aside class="snippet card">
         <div class="snip-head">
           <span class="snip-title">代码示例</span>
           <select class="lang-select" data-req="${id}">${langOptions}</select>
           <button class="copy-btn" data-copy="snip-${id}">复制</button>
+          <button class="snip-toggle" data-snip="${id}" title="收起">»</button>
         </div>
         <pre class="snip-code" id="snip-${id}"></pre>
+        ${snipRail(id)}
       </aside>`;
-  return `<section class="req" id="${id}">
+  return `<section class="req${state.snipHidden.has(id) ? ' snip-off' : ''}" id="${id}">
     <div class="resize-handle snip-handle" data-resize="snip"></div>
     <div class="req-main card">
       <div class="req-head"><span class="method big m-${esc(method)}">${esc(method)}</span><h2>${esc(item.name || '未命名请求')}</h2></div>
@@ -448,7 +474,7 @@ function renderNav(items) {
   return walk(items);
 }
 
-const state = { entries: [], inputs: new Map(), copyStore: {}, lang: 'curl' };
+const state = { entries: [], inputs: new Map(), copyStore: {}, lang: 'curl', snipHidden: new Set() };
 const SIZE_KEY = { sidebar: 'pbDocsSidebarW', snip: 'pbDocsSnipW' };
 const SIZE_VAR = { sidebar: '--sidebar-w', snip: '--snip-w' };
 const SIZE_RANGE = { sidebar: [200, 480], snip: [240, 560] };
@@ -495,6 +521,25 @@ function bindResizeHandles() {
   }
 }
 
+function snipStoreKey() {
+  return 'pbDocsSnipHidden:' + (typeof docId === 'string' ? docId : 'preview');
+}
+
+function loadSnipHidden(ids) {
+  try {
+    const arr = JSON.parse(localStorage.getItem(snipStoreKey()) || '[]');
+    return new Set((Array.isArray(arr) ? arr : []).filter(id => ids.has(id)));
+  } catch (_) { return new Set(); }
+}
+
+function toggleSnip(id) {
+  const section = document.getElementById(id);
+  if (!section) return;
+  if (section.classList.toggle('snip-off')) state.snipHidden.add(id);
+  else state.snipHidden.delete(id);
+  localStorage.setItem(snipStoreKey(), JSON.stringify([...state.snipHidden]));
+}
+
 function currentLang() {
   const saved = localStorage.getItem(LANG_KEY) || 'curl';
   return PbSnippets.languageById(saved) ? saved : 'curl';
@@ -534,6 +579,8 @@ function bindInteractions() {
   document.addEventListener('click', e => {
     const copyBtn = e.target.closest('.copy-btn');
     if (copyBtn) { copyText(state.copyStore[copyBtn.dataset.copy] || '', copyBtn); return; }
+    const snipToggle = e.target.closest('[data-snip]');
+    if (snipToggle) { toggleSnip(snipToggle.dataset.snip); return; }
     const folderHead = e.target.closest('.folder-head');
     if (folderHead) { folderHead.parentNode.classList.toggle('open'); return; }
     const navReq = e.target.closest('.nav-req');
@@ -613,6 +660,7 @@ function render(view) {
   const name = view.name || info.name || '接口文档';
   document.title = name + ' · postBaby';
   state.entries = flattenRequests(items, [], []);
+  state.snipHidden = loadSnipHidden(new Set(state.entries.map(en => en.id)));
   state.lang = currentLang();
   const langOptions = PbSnippets.languages
     .map(l => `<option value="${esc(l.id)}">${esc(l.label)}</option>`).join('');
