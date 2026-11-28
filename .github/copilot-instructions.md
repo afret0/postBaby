@@ -111,7 +111,7 @@ Header 预设（2026-11-28 用户确认：按工作空间各一份、同名覆�
 
 ## ⌘, 打开设置（2026-11-28，全局规矩 flutter-keyboard-shortcuts 标配）
 
-`lib/main.dart` MaterialApp.builder 外层 `CallbackShortcuts` + 专用 FocusNode（仅原生桌面注册，mac=meta / win·linux=control，`includeRepeats: false`）→ `_openSettingsShortcut`：根导航 `pbNavigatorKey` 用 **`popUntil((r){top ??= r; return true;})` 只读探最上层路由**（`overlay.context` 在 Overlay 层、`ModalRoute.of` 拿不到页面路由，别用），最上层非 PageRoute（弹窗/设置已开）跳过不叠开；设置入口统一 `routeSettings: RouteSettings(name: 'settings')`（`showSettings` 带可选参）。模板 MainMenu.xib 的 Preferences… 无 action（禁用态）不吞 ⌘,，别接 action。回归 `test/settings_shortcut_test.dart`（6 例：首启即按/不叠加/Ctrl 不触发/按钮打开后互斥/关后重开/其它弹窗盖着不开）。
+`lib/main.dart` MaterialApp.builder 外层 `CallbackShortcuts` + 专用 FocusNode（仅原生桌面注册，mac=meta / win·linux=control，`includeRepeats: false`）→ `_openSettingsShortcut`：根导航 `pbNavigatorKey` 用 **`popUntil((r){top ??= r; return true;})` 只读探最上层路由**（`overlay.context` 在 Overlay 层、`ModalRoute.of` 拿不到页面路由，别用），最上层非 PageRoute（弹窗/设置已开）跳过不叠开；设置入口统一 `routeSettings: RouteSettings(name: 'settings')`（`showSettings` 带可选参）。**模板 MainMenu.xib 的 Preferences… 必须删掉 `keyEquivalent=","`（2026-11-28 真机实测纠正旧结论）**：即使无 action（禁用态），AppKit 主菜单仍在 `performKeyEquivalent` 阶段先于 Flutter 吞掉 ⌘,，框架层 CallbackShortcuts 收不到——移除 keyEquivalent 后真机 ⌘, 才打开设置窗；别接 action。回归 `test/settings_shortcut_test.dart`（6 例：首启即按/不叠加/Ctrl 不触发/按钮打开后互斥/关后重开/其它弹窗盖着不开）。
 
 ## mac 注入式编辑键（Raycast 剪贴板，2026-11-28，默认六键）
 
