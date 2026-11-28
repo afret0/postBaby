@@ -506,7 +506,7 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                       _bgThemeOption(tokens, theme.id, theme.name, theme),
                     _bgThemeOption(
                         tokens, shellBgRandom, '随机生成', bg!.randomTheme,
-                        hint: '点击生成新图案，可连点刷新', onTap: () async {
+                        hint: '点击换新，每次启动自动重随', onTap: () async {
                       await bg!.randomize();
                       setDialogState(() {});
                       if (mounted) {

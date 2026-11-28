@@ -112,7 +112,7 @@ void main() {
   testWidgets('设置页选主题落库并更新行值', (tester) async {
     await pumpHome(tester);
     await openSettings(tester);
-    expect(find.text('暮橙'), findsOneWidget);
+    expect(find.text('随机图案'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(OutlinedButton, '选择…').at(0));
     await tester.pumpAndSettle();

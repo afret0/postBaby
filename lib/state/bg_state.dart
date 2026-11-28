@@ -11,7 +11,7 @@ class BgState extends ChangeNotifier {
 
   final AppDb db;
 
-  static const bgThemeDefault = shellBgAmber;
+  static const bgThemeDefault = shellBgRandom;
   static const bgScopePane = 'pane';
   static const bgScopeFull = 'full';
   static const bgScopeEmpty = 'empty';
@@ -24,19 +24,9 @@ class BgState extends ChangeNotifier {
 
   Future<void> init() async {
     final settings = await db.settingsMap();
-    final savedRandom = settings[bgRandomSettingKey];
-    if (savedRandom != null) {
-      final decoded = decodeShellBgTheme(savedRandom);
-      if (decoded == null) {
-        developer.log('skip, 随机背景参数非法忽略, raw: $savedRandom');
-      } else {
-        randomTheme = decoded;
-      }
-    }
     final savedTheme = settings[bgThemeSettingKey];
     if (savedTheme != null &&
-        (isKnownShellBgTheme(savedTheme) ||
-            (savedTheme == shellBgRandom && randomTheme != null))) {
+        (isKnownShellBgTheme(savedTheme) || savedTheme == shellBgRandom)) {
       themeId = savedTheme;
     } else if (savedTheme != null) {
       developer.log(
@@ -59,6 +49,11 @@ class BgState extends ChangeNotifier {
       } else {
         shapes = sanitized.isEmpty ? <String>{} : sanitized.split(',').toSet();
       }
+    }
+    if (themeId == shellBgRandom) {
+      developer.log(
+          'hit, 启动重随随机背景, savedTheme: ${savedTheme ?? '(未设置)'}');
+      await randomize();
     }
     developer.log(
         'done, 背景主题已加载, theme: $themeId, scope: $scope, shapeCount: ${shapes.length}');

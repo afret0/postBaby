@@ -27,12 +27,24 @@ void main() {
     return next;
   }
 
-  test('缺省暮橙与全部区域与全部形状', () async {
+  test('缺省随机且落库并全部区域全部形状', () async {
     await bg.init();
-    expect(bg.themeId, shellBgAmber);
+    expect(bg.themeId, shellBgRandom);
+    expect(bg.theme, isNotNull);
     expect(bg.scope, BgState.bgScopeFull);
     expect(bg.shapes, shellBgAllShapeIds.toSet());
     expect(bg.active, isTrue);
+    expect(await db.setting(bgThemeSettingKey), shellBgRandom);
+    expect(await db.setting(bgRandomSettingKey), encodeShellBgTheme(bg.theme!));
+  });
+
+  test('缺省随机每次启动重随', () async {
+    await bg.init();
+    final first = encodeShellBgTheme(bg.theme!);
+    final next = await fresh();
+    expect(next.themeId, shellBgRandom);
+    expect(encodeShellBgTheme(next.theme!), isNot(first));
+    expect(await db.setting(bgRandomSettingKey), encodeShellBgTheme(next.theme!));
   });
 
   test('切换主题落库且重启保留并通知', () async {
@@ -58,16 +70,33 @@ void main() {
     expect(next.active, isFalse);
   });
 
-  test('未知主题不写入且非法存量回退默认', () async {
+  test('固定主题与不使用重启保留且不重随', () async {
     await bg.init();
-    await bg.setTheme('bogus');
-    expect(bg.themeId, shellBgAmber);
-    expect(await db.setting(bgThemeSettingKey), '');
-    await db.setSetting(bgThemeSettingKey, 'bogus');
-    expect((await fresh()).themeId, shellBgAmber);
+    await bg.setTheme(shellBgIndigo);
+    final fixed = await fresh();
+    expect(fixed.themeId, shellBgIndigo);
+    expect(fixed.randomTheme, isNull);
+    expect(await db.setting(bgThemeSettingKey), shellBgIndigo);
+    await fixed.setTheme(shellBgNone);
+    final none = await fresh();
+    expect(none.themeId, shellBgNone);
+    expect(none.randomTheme, isNull);
+    expect(await db.setting(bgThemeSettingKey), shellBgNone);
   });
 
-  test('随机生成落库且重启保留并通知', () async {
+  test('未知主题不写入且非法存量回退默认随机', () async {
+    await bg.init();
+    await bg.setTheme('bogus');
+    expect(bg.themeId, shellBgRandom);
+    expect(await db.setting(bgThemeSettingKey), shellBgRandom);
+    await db.setSetting(bgThemeSettingKey, 'bogus');
+    final next = await fresh();
+    expect(next.themeId, shellBgRandom);
+    expect(next.theme, isNotNull);
+    expect(await db.setting(bgThemeSettingKey), shellBgRandom);
+  });
+
+  test('随机生成落库且重启重随并通知', () async {
     await bg.init();
     var notified = 0;
     bg.addListener(() => notified++);
@@ -80,7 +109,9 @@ void main() {
     expect(await db.setting(bgThemeSettingKey), shellBgRandom);
     final next = await fresh();
     expect(next.themeId, shellBgRandom);
-    expect(encodeShellBgTheme(next.theme!), encodeShellBgTheme(bg.theme!));
+    expect(encodeShellBgTheme(next.theme!),
+        isNot(encodeShellBgTheme(bg.theme!)));
+    expect(await db.setting(bgRandomSettingKey), encodeShellBgTheme(next.theme!));
   });
 
   test('随机连刷替换旧结果且切走固定主题后可切回', () async {
@@ -97,16 +128,15 @@ void main() {
     expect(encodeShellBgTheme(bg.theme!), second);
   });
 
-  test('未生成过随机时选 random 不写入且非法存量回退默认', () async {
+  test('随机存量非法被忽略且启动重随覆写', () async {
     await bg.init();
-    await bg.setTheme(shellBgRandom);
-    expect(bg.themeId, shellBgAmber);
-    expect(await db.setting(bgThemeSettingKey), '');
     await db.setSetting(bgThemeSettingKey, shellBgRandom);
     await db.setSetting(bgRandomSettingKey, 'bogus');
     final next = await fresh();
-    expect(next.themeId, shellBgAmber);
-    expect(next.randomTheme, isNull);
+    expect(next.themeId, shellBgRandom);
+    expect(next.randomTheme, isNotNull);
+    expect(await db.setting(bgRandomSettingKey),
+        encodeShellBgTheme(next.theme!));
   });
 
   test('范围切换落库且非法存量回退默认', () async {
