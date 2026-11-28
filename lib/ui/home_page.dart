@@ -13,6 +13,7 @@ import 'code_snippet.dart';
 import 'conflict_dialog.dart';
 import 'env_manager.dart';
 import 'folder_tree.dart';
+import 'list_reorder.dart';
 import 'history_dialog.dart';
 import 'publish_dialog.dart';
 import 'request_editor.dart';
@@ -548,192 +549,273 @@ class _HomePageState extends State<HomePage> {
                             style: TextStyle(
                                 color: tokens.inkFaint, fontSize: textBody)),
                       )
-                    : ListView(
-                    padding:
-                        const EdgeInsets.fromLTRB(spaceSm, spaceXs, spaceSm, spaceMd),
-                    children: [
-                      for (final collection in state.collections)
-                        _collectionSection(collection, tokens),
-                    ],
-                  ),
+                    : Builder(
+                        builder: (context) {
+                          final flat = _flatList(tokens);
+                          return ReorderableListView(
+                            buildDefaultDragHandles: false,
+                            padding: const EdgeInsets.fromLTRB(
+                                spaceSm, spaceXs, spaceSm, spaceMd),
+                            onReorderItem: (oldIndex, newIndex) =>
+                                _onListReorder(flat.entries, oldIndex, newIndex),
+                            children: flat.children,
+                          );
+                        },
+                      ),
           ),
         ],
       ),
     );
   }
 
-  Widget _collectionSection(Collection collection, PbTokens tokens) {
-    final items = filterRequestsByQuery(
-        state.requests.where((r) => r.collectionId == collection.id),
-        _searchQuery);
-    if (_searchQuery.isNotEmpty && items.isEmpty) {
-      return const SizedBox.shrink();
+  ({List<DragEntry> entries, List<Widget> children}) _flatList(
+      PbTokens tokens) {
+    final entries = <DragEntry>[];
+    final children = <Widget>[];
+    final draggable = _searchQuery.isEmpty;
+    for (final collection in state.collections) {
+      final items = filterRequestsByQuery(
+          state.requests.where((r) => r.collectionId == collection.id),
+          _searchQuery);
+      if (_searchQuery.isNotEmpty && items.isEmpty) {
+        continue;
+      }
+      final collapsed = _searchQuery.isEmpty &&
+          state.collapsedCollections.contains(collection.id);
+      final index = entries.length;
+      entries.add(DragEntry(
+          kind: DragEntryKind.collection, collectionId: collection.id));
+      Widget header =
+          _collectionHeader(collection, items.length, collapsed, tokens);
+      if (draggable) {
+        header = _reorderHandle(index, header);
+      }
+      children.add(KeyedSubtree(
+          key: ValueKey('c:${collection.id}'), child: header));
+      if (!collapsed) {
+        _emitFolderChildren(collection, buildFolderTree(items), tokens, 0,
+            entries, children, draggable);
+      }
     }
-    final collapsed = _searchQuery.isEmpty &&
-        state.collapsedCollections.contains(collection.id);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Material(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(radiusSm + 1),
-          child: InkWell(
-            mouseCursor: WidgetStateMouseCursor.clickable,
-            borderRadius: BorderRadius.circular(radiusSm + 1),
-            onTap: () => state.toggleCollectionCollapsed(collection.id),
-            onSecondaryTapDown: (details) => _showCollectionMenu(
-                collection, details.globalPosition, tokens),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(spaceSm, spaceXs, spaceXs, 2),
-              child: SizedBox(
-                height: 32,
-                child: Row(
-                  children: [
-                    Icon(
-                        collapsed
-                            ? Icons.chevron_right
-                            : Icons.expand_more,
-                        size: 15,
-                        color: tokens.inkFaint),
-                    const SizedBox(width: 2),
-                    Icon(Icons.folder_outlined,
-                        size: 15, color: tokens.inkFaint),
-                    const SizedBox(width: spaceSm - 1),
-                    Expanded(
-                      child: Text(
-                        collection.name,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: textBody,
-                          fontWeight: FontWeight.w600,
-                          color: tokens.inkMuted,
-                        ),
-                      ),
+    return (entries: entries, children: children);
+  }
+
+  void _emitFolderChildren(
+      Collection collection,
+      FolderNode node,
+      PbTokens tokens,
+      int depth,
+      List<DragEntry> entries,
+      List<Widget> children,
+      bool draggable) {
+    for (final child in node.children) {
+      if (child is FolderNode) {
+        final stateKey = '${collection.id}/${child.key}';
+        final collapsed = _searchQuery.isEmpty &&
+            state.collapsedFolders.contains(stateKey);
+        entries.add(DragEntry(
+            kind: DragEntryKind.folder,
+            collectionId: collection.id,
+            folderKey: child.key));
+        children.add(KeyedSubtree(
+            key: ValueKey('f:$stateKey'),
+            child:
+                _folderHeader(collection, child, collapsed, tokens, depth)));
+        if (!collapsed) {
+          _emitFolderChildren(collection, child, tokens, depth + 1, entries,
+              children, draggable);
+        }
+      } else {
+        final request = child as Request;
+        final index = entries.length;
+        entries.add(DragEntry(
+            kind: DragEntryKind.request,
+            collectionId: collection.id,
+            requestId: request.id,
+            folderKey:
+                KvEntry.decodeFolderPath(request.folderPath).join('/')));
+        Widget row = _requestItem(request, tokens, depth: depth);
+        if (draggable) {
+          row = _reorderHandle(index, row);
+        }
+        children.add(
+            KeyedSubtree(key: ValueKey('r:${request.id}'), child: row));
+      }
+    }
+  }
+
+  Widget _reorderHandle(int index, Widget child) {
+    final desktop =
+        kIsWeb || Platform.isMacOS || Platform.isWindows || Platform.isLinux;
+    return desktop
+        ? ReorderableDragStartListener(index: index, child: child)
+        : ReorderableDelayedDragStartListener(index: index, child: child);
+  }
+
+  Future<void> _onListReorder(
+      List<DragEntry> entries, int oldIndex, int newIndex) async {
+    final decision = resolveListReorder(entries, oldIndex, newIndex,
+        collectionOrder: [for (final c in state.collections) c.id],
+        requestOrder: {
+          for (final c in state.collections)
+            c.id: [
+              for (final r
+                  in state.requests.where((r) => r.collectionId == c.id))
+                RequestSlot(
+                    id: r.id,
+                    folderKey:
+                        KvEntry.decodeFolderPath(r.folderPath).join('/')),
+            ],
+        });
+    if (decision == null) {
+      developer.log(
+          'skip, 拖动落点无效已回弹, oldIndex: $oldIndex, newIndex: $newIndex');
+      return;
+    }
+    if (decision.collection) {
+      await state.moveCollectionTo(decision.id, decision.target);
+    } else {
+      await state.moveRequestTo(decision.id, decision.target);
+    }
+  }
+
+  Widget _collectionHeader(Collection collection, int count, bool collapsed,
+      PbTokens tokens) {
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(radiusSm + 1),
+      child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
+        borderRadius: BorderRadius.circular(radiusSm + 1),
+        onTap: () => state.toggleCollectionCollapsed(collection.id),
+        onSecondaryTapDown: (details) => _showCollectionMenu(
+            collection, details.globalPosition, tokens),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(spaceSm, spaceXs, spaceXs, 2),
+          child: SizedBox(
+            height: 32,
+            child: Row(
+              children: [
+                Icon(
+                    collapsed
+                        ? Icons.chevron_right
+                        : Icons.expand_more,
+                    size: 15,
+                    color: tokens.inkFaint),
+                const SizedBox(width: 2),
+                Icon(Icons.folder_outlined,
+                    size: 15, color: tokens.inkFaint),
+                const SizedBox(width: spaceSm - 1),
+                Expanded(
+                  child: Text(
+                    collection.name,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: textBody,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.inkMuted,
                     ),
-                    Text(
-                      '${items.length}',
-                      style: TextStyle(
-                        fontFamily: monoFamily,
-                        fontFamilyFallback: cjkMonoFallback,
-                        fontSize: textCaption,
-                        color: tokens.inkFaint,
-                      ),
-                    ),
-                    PbIconButton(
-                      icon: Icons.add,
-                      size: 15,
-                      tooltip: '新建请求',
-                      onPressed: () async {
-                        await state.createRequest(collection.id);
-                        if (mounted) {
-                          setState(() => _narrowDetail = true);
-                        }
-                      },
-                    ),
-                    Builder(
-                      builder: (menuContext) => PbIconButton(
-                        icon: Icons.more_horiz,
-                        size: 15,
-                        tooltip: '集合菜单',
-                        onPressed: () {
-                          final box =
-                              menuContext.findRenderObject() as RenderBox;
-                          _showCollectionMenu(
-                              collection,
-                              box.localToGlobal(
-                                  box.size.bottomLeft(Offset.zero)),
-                              tokens);
-                        },
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                Text(
+                  '$count',
+                  style: TextStyle(
+                    fontFamily: monoFamily,
+                    fontFamilyFallback: cjkMonoFallback,
+                    fontSize: textCaption,
+                    color: tokens.inkFaint,
+                  ),
+                ),
+                PbIconButton(
+                  icon: Icons.add,
+                  size: 15,
+                  tooltip: '新建请求',
+                  onPressed: () async {
+                    await state.createRequest(collection.id);
+                    if (mounted) {
+                      setState(() => _narrowDetail = true);
+                    }
+                  },
+                ),
+                Builder(
+                  builder: (menuContext) => PbIconButton(
+                    icon: Icons.more_horiz,
+                    size: 15,
+                    tooltip: '集合菜单',
+                    onPressed: () {
+                      final box =
+                          menuContext.findRenderObject() as RenderBox;
+                      _showCollectionMenu(
+                          collection,
+                          box.localToGlobal(
+                              box.size.bottomLeft(Offset.zero)),
+                          tokens);
+                    },
+                  ),
+                ),
+              ],
             ),
           ),
         ),
-        if (!collapsed)
-          ..._folderChildren(
-              collection, buildFolderTree(items), tokens, 0),
-      ],
+      ),
     );
   }
 
-  List<Widget> _folderChildren(Collection collection, FolderNode node,
-      PbTokens tokens, int depth) {
-    return [
-      for (final child in node.children)
-        if (child is FolderNode)
-          _folderSection(collection, child, tokens, depth)
-        else
-          _requestItem(child as Request, tokens, depth: depth),
-    ];
-  }
-
-  Widget _folderSection(Collection collection, FolderNode node,
+  Widget _folderHeader(Collection collection, FolderNode node, bool collapsed,
       PbTokens tokens, int depth) {
     final stateKey = '${collection.id}/${node.key}';
-    final collapsed =
-        _searchQuery.isEmpty && state.collapsedFolders.contains(stateKey);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Material(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(radiusSm + 1),
-          child: InkWell(
-            mouseCursor: WidgetStateMouseCursor.clickable,
-            borderRadius: BorderRadius.circular(radiusSm + 1),
-            onTap: () => state.toggleFolderCollapsed(stateKey),
-            child: Padding(
-              padding: EdgeInsets.only(
-                  left: spaceSm + 2 + depth * 14, bottom: 2),
-              child: SizedBox(
-                height: 30,
-                child: Row(
-                  children: [
-                    Icon(
-                        collapsed
-                            ? Icons.chevron_right
-                            : Icons.expand_more,
-                        size: 15,
-                        color: tokens.inkFaint),
-                    const SizedBox(width: 2),
-                    Icon(Icons.folder_outlined,
-                        size: 14, color: tokens.inkFaint),
-                    const SizedBox(width: spaceSm - 1),
-                    Expanded(
-                      child: Text(
-                        node.name,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: textBody,
-                          fontWeight: FontWeight.w500,
-                          color: tokens.inkMuted,
-                        ),
-                      ),
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(radiusSm + 1),
+      child: InkWell(
+        mouseCursor: WidgetStateMouseCursor.clickable,
+        borderRadius: BorderRadius.circular(radiusSm + 1),
+        onTap: () => state.toggleFolderCollapsed(stateKey),
+        child: Padding(
+          padding: EdgeInsets.only(
+              left: spaceSm + 2 + depth * 14, bottom: 2),
+          child: SizedBox(
+            height: 30,
+            child: Row(
+              children: [
+                Icon(
+                    collapsed
+                        ? Icons.chevron_right
+                        : Icons.expand_more,
+                    size: 15,
+                    color: tokens.inkFaint),
+                const SizedBox(width: 2),
+                Icon(Icons.folder_outlined,
+                    size: 14, color: tokens.inkFaint),
+                const SizedBox(width: spaceSm - 1),
+                Expanded(
+                  child: Text(
+                    node.name,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: textBody,
+                      fontWeight: FontWeight.w500,
+                      color: tokens.inkMuted,
                     ),
-                    Padding(
-                      padding: const EdgeInsets.only(right: spaceSm),
-                      child: Text(
-                        '${node.totalCount}',
-                        style: TextStyle(
-                          fontFamily: monoFamily,
-                          fontFamilyFallback: cjkMonoFallback,
-                          fontSize: textCaption,
-                          color: tokens.inkFaint,
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                Padding(
+                  padding: const EdgeInsets.only(right: spaceSm),
+                  child: Text(
+                    '${node.totalCount}',
+                    style: TextStyle(
+                      fontFamily: monoFamily,
+                      fontFamilyFallback: cjkMonoFallback,
+                      fontSize: textCaption,
+                      color: tokens.inkFaint,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
-        if (!collapsed)
-          ..._folderChildren(collection, node, tokens, depth + 1),
-      ],
+      ),
     );
   }
 

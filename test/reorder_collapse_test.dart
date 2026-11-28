@@ -71,7 +71,7 @@ void main() {
       final ids = await seedRequests();
       final col = (await reqRow(ids[0])).collectionId;
       now += 1000;
-      expect(await db.reorderRequest(ids[0], up: false), isTrue);
+      expect(await db.reorderRequest(ids[0], 1), isTrue);
       final ordered = await db.requestsOf(col);
       expect(ordered.map((r) => r.id).toList(), [ids[1], ids[0], ids[2]]);
       for (var i = 0; i < ordered.length; i++) {
@@ -88,9 +88,9 @@ void main() {
       final ids = await seedRequests();
       final before = [for (final id in ids) await reqRow(id)];
       now += 1000;
-      expect(await db.reorderRequest(ids[0], up: true), isFalse);
-      expect(await db.reorderRequest(ids[2], up: false), isFalse);
-      expect(await db.reorderRequest('missing', up: true), isFalse);
+      expect(await db.reorderRequest(ids[0], -1), isFalse);
+      expect(await db.reorderRequest(ids[2], 3), isFalse);
+      expect(await db.reorderRequest('missing', 0), isFalse);
       for (var i = 0; i < ids.length; i++) {
         final row = await reqRow(ids[i]);
         expect(row.updateAt, before[i].updateAt);
@@ -102,10 +102,10 @@ void main() {
     test('归一化后再移动只写被交换的两行', () async {
       final ids = await seedRequests();
       now += 1000;
-      await db.reorderRequest(ids[0], up: false);
+      await db.reorderRequest(ids[0], 1);
       final untouched = await reqRow(ids[1]);
       now += 1000;
-      expect(await db.reorderRequest(ids[0], up: false), isTrue);
+      expect(await db.reorderRequest(ids[0], 2), isTrue);
       final col = (await reqRow(ids[0])).collectionId;
       final ordered = await db.requestsOf(col);
       expect(ordered.map((r) => r.id).toList(), [ids[1], ids[2], ids[0]]);
@@ -128,15 +128,15 @@ void main() {
       now += 1000;
       final other = await db.createCollection(ws2, 'X');
       now += 1000;
-      expect(await db.reorderCollection(cols[2], up: true), isTrue);
+      expect(await db.reorderCollection(cols[2], 1), isTrue);
       final ordered = await db.collectionsOf(ws1);
       expect(ordered.map((c) => c.id).toList(), [cols[0], cols[2], cols[1]]);
       for (var i = 0; i < ordered.length; i++) {
         expect(ordered[i].sortKey, i);
       }
       expect((await colRow(other)).sortKey, isNull);
-      expect(await db.reorderCollection(cols[0], up: true), isFalse);
-      expect(await db.reorderCollection('missing', up: false), isFalse);
+      expect(await db.reorderCollection(cols[0], -1), isFalse);
+      expect(await db.reorderCollection('missing', 0), isFalse);
     });
   });
 

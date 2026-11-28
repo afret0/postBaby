@@ -462,7 +462,7 @@ class AppDb extends _$AppDb {
     }
   }
 
-  Future<bool> reorderCollection(String id, {required bool up}) async {
+  Future<bool> reorderCollection(String id, int target) async {
     final row = await (select(collections)..where((t) => t.id.equals(id)))
         .getSingleOrNull();
     if (row == null) {
@@ -471,10 +471,9 @@ class AppDb extends _$AppDb {
     }
     final siblings = await collectionsOf(row.workspaceId);
     final index = siblings.indexWhere((c) => c.id == id);
-    final target = index + (up ? -1 : 1);
-    if (target < 0 || target >= siblings.length) {
+    if (target < 0 || target >= siblings.length || target == index) {
       developer.log(
-          'skip, 集合已在边界, id: $id, index: $index, up: $up, total: ${siblings.length}');
+          'skip, 集合排序目标无效, id: $id, index: $index, target: $target, total: ${siblings.length}');
       return false;
     }
     final reordered = [...siblings];
@@ -532,7 +531,7 @@ class AppDb extends _$AppDb {
         existing == null ? null : _reqContent(existing), _reqContent(req));
   }
 
-  Future<bool> reorderRequest(String id, {required bool up}) async {
+  Future<bool> reorderRequest(String id, int target) async {
     final row = await (select(requests)..where((t) => t.id.equals(id)))
         .getSingleOrNull();
     if (row == null) {
@@ -541,10 +540,9 @@ class AppDb extends _$AppDb {
     }
     final siblings = await requestsOf(row.collectionId);
     final index = siblings.indexWhere((r) => r.id == id);
-    final target = index + (up ? -1 : 1);
-    if (target < 0 || target >= siblings.length) {
+    if (target < 0 || target >= siblings.length || target == index) {
       developer.log(
-          'skip, 请求已在边界, id: $id, index: $index, up: $up, total: ${siblings.length}');
+          'skip, 请求排序目标无效, id: $id, index: $index, target: $target, total: ${siblings.length}');
       return false;
     }
     final reordered = [...siblings];

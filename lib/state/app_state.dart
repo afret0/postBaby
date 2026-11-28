@@ -339,7 +339,15 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> moveCollection(String id, {required bool up}) async {
-    final moved = await db.reorderCollection(id, up: up);
+    final index = collections.indexWhere((c) => c.id == id);
+    if (index < 0) {
+      return;
+    }
+    await moveCollectionTo(id, index + (up ? -1 : 1));
+  }
+
+  Future<void> moveCollectionTo(String id, int target) async {
+    final moved = await db.reorderCollection(id, target);
     if (!moved) {
       return;
     }
@@ -386,8 +394,20 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> moveRequest(String id, {required bool up}) async {
+    final source = requests.where((r) => r.id == id).toList();
+    if (source.isEmpty) {
+      return;
+    }
+    final siblings = requests
+        .where((r) => r.collectionId == source.first.collectionId)
+        .toList();
+    final index = siblings.indexWhere((r) => r.id == id);
+    await moveRequestTo(id, index + (up ? -1 : 1));
+  }
+
+  Future<void> moveRequestTo(String id, int target) async {
     await flushPendingSave();
-    final moved = await db.reorderRequest(id, up: up);
+    final moved = await db.reorderRequest(id, target);
     if (!moved) {
       return;
     }
