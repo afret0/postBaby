@@ -270,18 +270,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                             label: '服务端地址',
                             controller: _controller(
                                 AppDb.syncServerUrlKey, ''),
-                            hint: 'http://localhost:8090',
-                            onSubmitted: (value) {
-                              final url =
-                                  ServerStore.normalizeBaseUrl(value);
-                              if (url.isNotEmpty &&
-                                  !ServerStore.hasScheme(url)) {
-                                state.showToast(
-                                    '服务端地址必须以 http:// 或 https:// 开头');
-                                return;
-                              }
-                              _save(AppDb.syncServerUrlKey, url);
-                            },
+                            hint: 'ip:port 或域名，自动补 http(s)://',
+                            onSubmitted: (value) => _save(
+                                AppDb.syncServerUrlKey,
+                                ServerStore.normalizeBaseUrl(value)),
                           ),
                           _serverLoginRow(tokens, settings),
                         ],
@@ -314,9 +306,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                           label: '服务端地址',
                           controller: _controller(
                               AppDb.docsServerUrlKey, ''),
-                          hint: 'http://localhost:8090',
+                          hint: 'ip:port 或域名，自动补 http(s)://',
                           onSubmitted: (value) => _save(
-                              AppDb.docsServerUrlKey, value.trim()),
+                              AppDb.docsServerUrlKey,
+                              ServerStore.normalizeBaseUrl(value)),
                         ),
                         const SectionLabel('历史版本'),
                         _fieldRow(
@@ -719,19 +712,15 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                 onPressed: sync.syncing
                     ? null
                     : () async {
+                        final sw = Stopwatch()..start();
                         final outcome =
                             await sync.requestSync('manual');
+                        sw.stop();
                         if (!mounted) {
                           return;
                         }
-                        if (outcome.ok) {
-                          state.showToast(
-                              '同步完成: 上传 ${outcome.uploaded} / 下载 ${outcome.downloaded}${outcome.conflicts > 0 ? ' / 冲突 ${outcome.conflicts}' : ''}');
-                        } else if (outcome.error != null) {
-                          state.showToast('同步失败: ${outcome.error}');
-                        } else {
-                          state.showToast('未配置同步远端');
-                        }
+                        await _showSyncResult(
+                            outcome, sw.elapsedMilliseconds);
                       },
                 icon: const Icon(Icons.sync, size: 16),
                 label: Text(sync.syncing ? '同步中…' : '立即同步',
@@ -777,6 +766,88 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         ],
       ),
     );
+  }
+
+  Future<void> _showSyncResult(SyncOutcome outcome, int elapsedMs) {
+    final tokens = pbOf(context);
+    final title = outcome.ok
+        ? '同步完成'
+        : outcome.error != null
+            ? '同步失败'
+            : '未同步';
+    Widget row(String label, String value, {Color? valueColor}) =>
+        Padding(
+          padding: const EdgeInsets.only(bottom: spaceSm),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 92,
+                child: Text(label,
+                    style: TextStyle(
+                        fontSize: 13, color: tokens.inkMuted)),
+              ),
+              Expanded(
+                child: Text(value,
+                    style: TextStyle(
+                        fontSize: 13,
+                        color: valueColor ?? tokens.ink)),
+              ),
+            ],
+          ),
+        );
+    final finishedAt = sync.lastSyncAt;
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: tokens.surface,
+        title: Text(title, style: const TextStyle(fontSize: 16)),
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (outcome.ok) ...[
+                row('上传请求文件', '${outcome.uploaded}'),
+                row('下载更新', '${outcome.downloaded}'),
+                row('冲突待裁决', '${outcome.conflicts}',
+                    valueColor:
+                        outcome.conflicts > 0 ? tokens.danger : null),
+                row('耗时', _formatElapsed(elapsedMs)),
+                if (finishedAt != null)
+                  row('完成时间', _formatSyncTime(finishedAt)),
+              ] else if (outcome.error != null) ...[
+                SelectableText(outcome.error!,
+                    style:
+                        TextStyle(fontSize: 13, color: tokens.danger)),
+                const SizedBox(height: spaceSm),
+                row('耗时', _formatElapsed(elapsedMs)),
+              ] else
+                Text('未配置同步远端，先选择同步方式并填写地址。',
+                    style: TextStyle(
+                        fontSize: 13, color: tokens.inkMuted)),
+            ],
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _formatElapsed(int ms) =>
+      ms < 1000 ? '$ms ms' : '${(ms / 1000).toStringAsFixed(1)} s';
+
+  static String _formatSyncTime(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${d.year}-${two(d.month)}-${two(d.day)} '
+        '${two(d.hour)}:${two(d.minute)}:${two(d.second)}';
   }
 
   Widget _serverLoginRow(PbTokens tokens, Map<String, String> settings) {
@@ -828,10 +899,6 @@ class _SettingsDialogState extends State<_SettingsDialog> {
         _controller(AppDb.syncServerUrlKey, '').text);
     if (url.isEmpty) {
       state.showToast('先填写服务端地址');
-      return;
-    }
-    if (!ServerStore.hasScheme(url)) {
-      state.showToast('服务端地址必须以 http:// 或 https:// 开头');
       return;
     }
     await _save(AppDb.syncServerUrlKey, url);

@@ -242,6 +242,52 @@ void main() {
     expect(reqs.single.name, 'Renamed');
   });
 
+  Future<void> stripBaseExamples(Device device, String id) async {
+    final states = await device.db.syncStateMap();
+    final base = jsonDecode(states[id]!.baseJson) as Map<String, dynamic>;
+    base.remove('examples');
+    await device.db.setSyncState(id, AppDb.kindRequest, base);
+  }
+
+  test('旧版 base 缺 examples 键内容未变不触发重传', () async {
+    final (_, _, req) = await seedRequest(a);
+    await a.sync();
+    await stripBaseExamples(a, req.id);
+    final outcome = await a.engine.requestSync('manual');
+    expect(outcome.error, isNull);
+    expect(outcome.uploaded, 0);
+  });
+
+  test('旧版 base 仅改名只更新 manifest 不重传文件', () async {
+    final (_, colId, req) = await seedRequest(a);
+    await a.sync();
+    final fileEtag = store.etagOf('requests/${req.id}.json');
+    await stripBaseExamples(a, req.id);
+    Device.now += 1000;
+    await a.db.saveRequest(req.copyWith(name: 'Renamed'));
+    final outcome = await a.engine.requestSync('manual');
+    expect(outcome.error, isNull);
+    expect(outcome.uploaded, 0);
+    expect(store.etagOf('requests/${req.id}.json'), fileEtag);
+    await b.sync();
+    expect((await b.db.requestsOf(colId)).single.name, 'Renamed');
+  });
+
+  test('旧版 base 内容编辑只上传改动的那条请求', () async {
+    final (_, colId, req) = await seedRequest(a);
+    await a.db.createRequest(colId, name: 'Req2');
+    final reqs = await a.db.requestsOf(colId);
+    await a.sync();
+    for (final r in reqs) {
+      await stripBaseExamples(a, r.id);
+    }
+    Device.now += 1000;
+    await a.db.saveRequest(req.copyWith(bodyMode: 'json', body: '{"x":1}'));
+    final outcome = await a.engine.requestSync('manual');
+    expect(outcome.error, isNull);
+    expect(outcome.uploaded, 1);
+  });
+
   test('deletion propagates via tombstone', () async {
     final (_, colId, req) = await seedRequest(a);
     await a.sync();

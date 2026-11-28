@@ -9,6 +9,26 @@ import 'remote_store.dart';
 
 const _redirectCodes = {301, 302, 303, 307, 308};
 
+final _ipv4 = RegExp(r'^\d{1,3}(\.\d{1,3}){3}$');
+
+String _completeScheme(String hostPort) {
+  final bracketed = hostPort.startsWith('[') && hostPort.contains(']');
+  final host = bracketed
+      ? hostPort.substring(1, hostPort.indexOf(']'))
+      : hostPort.split(':').first;
+  final portPart = bracketed
+      ? hostPort.substring(hostPort.indexOf(']') + 1)
+      : hostPort.substring(host.length);
+  final hasPort = portPart.startsWith(':');
+  final bare = host == 'localhost' ||
+      host.endsWith('.local') ||
+      _ipv4.hasMatch(host) ||
+      host.contains(':') ||
+      hostPort.contains('::');
+  final https = !bare && (!hasPort || portPart == ':443');
+  return '${https ? 'https' : 'http'}://$hostPort';
+}
+
 Future<http.Response> _send(
   http.Client client,
   String method,
@@ -37,10 +57,11 @@ Future<http.Response> _send(
 
 class ServerStore implements RemoteStore {
   ServerStore({
-    required this.baseUrl,
+    required String baseUrl,
     required this.token,
     http.Client? client,
-  }) : _client = client ?? http.Client();
+  })  : baseUrl = normalizeBaseUrl(baseUrl),
+        _client = client ?? http.Client();
 
   final String baseUrl;
   final String token;
@@ -50,6 +71,11 @@ class ServerStore implements RemoteStore {
     var url = raw.trim();
     while (url.endsWith('/')) {
       url = url.substring(0, url.length - 1);
+    }
+    if (url.isNotEmpty && !hasScheme(url)) {
+      final completed = _completeScheme(url);
+      developer.log('hit, 服务端地址缺 scheme 自动补全, raw: $url, completed: $completed');
+      url = completed;
     }
     return url;
   }
@@ -67,10 +93,6 @@ class ServerStore implements RemoteStore {
 
   @override
   Future<void> ensureReady() async {
-    if (!hasScheme(baseUrl)) {
-      developer.log('fail, 服务端地址缺少 scheme, baseUrl: $baseUrl');
-      throw Exception('server url must start with http:// or https://');
-    }
     final response =
         await _send(_client, 'GET', _uri('/api/me'), headers: _auth);
     if (response.statusCode == 401) {
@@ -144,8 +166,9 @@ class ServerStore implements RemoteStore {
 }
 
 class ServerAuthClient {
-  ServerAuthClient(this.baseUrl, {http.Client? client})
-      : _client = client ?? http.Client();
+  ServerAuthClient(String baseUrl, {http.Client? client})
+      : baseUrl = ServerStore.normalizeBaseUrl(baseUrl),
+        _client = client ?? http.Client();
 
   final String baseUrl;
   final http.Client _client;

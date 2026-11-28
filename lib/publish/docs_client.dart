@@ -21,15 +21,9 @@ class DocsClient {
   final http.Client _client;
 
   static String normalizeUrl(String raw) {
-    var url = raw.trim();
+    final url = ServerStore.normalizeBaseUrl(raw);
     if (url.isEmpty) {
       throw Exception('server url is empty');
-    }
-    if (!url.startsWith('http://') && !url.startsWith('https://')) {
-      url = 'http://$url';
-    }
-    while (url.endsWith('/')) {
-      url = url.substring(0, url.length - 1);
     }
     return url;
   }

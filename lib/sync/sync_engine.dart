@@ -40,6 +40,7 @@ class SyncEngine extends ChangeNotifier {
   final RemoteStore? storeOverride;
 
   static const manifestFile = 'manifest.json';
+  static const _pushConcurrency = 8;
 
   bool syncing = false;
   bool autoSync = true;
@@ -327,6 +328,39 @@ class SyncEngine extends ChangeNotifier {
       out.remove(key);
     }
     return out;
+  }
+
+  Map<String, dynamic> _requestPayloadOf(Map<String, dynamic> json) => {
+        for (final key in _requestPayloadKeys) key: json[key],
+      };
+
+  Map<String, dynamic> _canonicalRequestJson(Map<String, dynamic> json) {
+    String str(String key, String fallback) {
+      final value = json[key];
+      return value is String
+          ? value
+          : (value == null ? fallback : jsonEncode(value));
+    }
+
+    return {
+      'id': json['id'],
+      'collectionId': json['collectionId'],
+      'name': json['name'],
+      'method': json['method'],
+      'url': json['url'],
+      'folderPath': str('folderPath', '[]'),
+      if (json['sortKey'] != null) 'sortKey': json['sortKey'],
+      'createAt': json['createAt'],
+      'updateAt': json['updateAt'],
+      'deviceId': json['deviceId'],
+      'deviceName': json['deviceName'],
+      'headers': str('headers', '[]'),
+      'params': str('params', '[]'),
+      'bodyMode': str('bodyMode', 'none'),
+      'body': str('body', ''),
+      'description': str('description', ''),
+      'examples': str('examples', '[]'),
+    };
   }
 
   Map<String, dynamic> _workspaceJson(
@@ -697,7 +731,9 @@ class SyncEngine extends ChangeNotifier {
         continue;
       }
       final state = states[entry.id];
-      final base = state == null ? null : _decode(state.baseJson);
+      final base = state == null
+          ? null
+          : _canonicalRequestJson(_decode(state.baseJson));
       final remoteMeta = entry.toJson();
       if (local == null) {
         final payload = await _readRequestPayload(store, entry.id);
@@ -720,15 +756,17 @@ class SyncEngine extends ChangeNotifier {
         continue;
       }
       final localMeta = _requestMetaJson(local, deviceId, deviceName);
-      final fullLocal = _requestFullJson(local, deviceId, deviceName);
+      final fullLocal =
+          _canonicalRequestJson(_requestFullJson(local, deviceId, deviceName));
       if (base != null &&
-          _samePayload(_stripPayload(base), remoteMeta) &&
+          _samePayload(_stripPayload(base),
+              _stripPayload(_canonicalRequestJson(remoteMeta))) &&
           !_payloadChanged(base, local)) {
         continue;
       }
       final payload = await _readRequestPayload(store, entry.id);
       final remoteRow = _requestRowFromJson(remoteMeta, payload);
-      final fullRemote = {
+      final fullRemote = _canonicalRequestJson({
         ...remoteMeta,
         'headers': remoteRow.headers,
         'params': remoteRow.params,
@@ -736,7 +774,7 @@ class SyncEngine extends ChangeNotifier {
         'body': remoteRow.body,
         'description': remoteRow.description,
         'examples': remoteRow.examples,
-      };
+      });
       if (_samePayload(fullLocal, fullRemote)) {
         await db.setSyncState(entry.id, AppDb.kindRequest, fullLocal);
         continue;
@@ -782,16 +820,7 @@ class SyncEngine extends ChangeNotifier {
           updateAt: mergedUpdateAt,
         );
         await db.applyRemoteRequest(mergedRow);
-        await db.setSyncState(entry.id, AppDb.kindRequest, {
-          ...resolvedMeta,
-          'updateAt': mergedUpdateAt,
-          'headers': mergedRow.headers,
-          'params': mergedRow.params,
-          'bodyMode': mergedRow.bodyMode,
-          'body': merged,
-          'description': mergedRow.description,
-          'examples': mergedRow.examples,
-        });
+        await db.setSyncState(entry.id, AppDb.kindRequest, fullRemote);
         _stats.changedLocal = true;
         developer.log(
             'done, 请求双端改动 body diff3 自动合并成功待推送, id: ${entry.id}, mergedLength: ${merged.length}');
@@ -1039,6 +1068,7 @@ class SyncEngine extends ChangeNotifier {
       await db.setSyncState(c.id, AppDb.kindCollection, localJson);
     }
 
+    final pendingUploads = <Request>[];
     for (final r in await db.allRequests()) {
       _ensureAlive();
       if (conflicts.contains(r.id)) {
@@ -1047,22 +1077,63 @@ class SyncEngine extends ChangeNotifier {
       }
       final state = states[r.id];
       final localMeta = _requestMetaJson(r, deviceId, deviceName);
-      final fullLocal = _requestFullJson(r, deviceId, deviceName);
+      final fullLocal =
+          _canonicalRequestJson(_requestFullJson(r, deviceId, deviceName));
       final existing = merged.requests[r.id];
+      final remoteMetaJson = existing == null
+          ? null
+          : _canonicalRequestJson(existing.toJson());
+      final baseJson = state == null
+          ? null
+          : _canonicalRequestJson(_decode(state.baseJson));
       final baselineMatches =
-          state != null && _samePayload(_decode(state.baseJson), fullLocal);
-      if (baselineMatches &&
-          existing != null &&
-          _samePayload(existing.toJson(), localMeta)) {
+          baseJson != null && _samePayload(baseJson, fullLocal);
+      final payloadMatches = baseJson != null &&
+          _samePayload(
+              _requestPayloadOf(baseJson), _requestPayloadOf(fullLocal));
+      final metaMatches = remoteMetaJson != null &&
+          _samePayload(remoteMetaJson, _canonicalRequestJson(localMeta));
+      final baseMetaMatchesRemote = baseJson != null &&
+          remoteMetaJson != null &&
+          _samePayload(
+              _stripPayload(baseJson), _stripPayload(remoteMetaJson));
+      if (baselineMatches && metaMatches) {
         continue;
       }
-      await store.write(requestFileOf(r.id),
-          Uint8List.fromList(utf8.encode(jsonEncode(_requestPayloadJson(r)))));
       merged.requests[r.id] = RemoteRequest.fromJson(localMeta);
       merged.tombstones.remove(r.id);
-      await db.setSyncState(r.id, AppDb.kindRequest, fullLocal);
-      _stats.uploaded++;
-      developer.log('done, 请求已推送, id: ${r.id}, name: ${r.name}');
+      if (payloadMatches && baseMetaMatchesRemote) {
+        await db.setSyncState(r.id, AppDb.kindRequest, fullLocal);
+        developer.log('done, 请求仅元数据变化跳过文件重传, id: ${r.id}');
+        continue;
+      }
+      pendingUploads.add(r);
+    }
+    if (pendingUploads.isNotEmpty) {
+      developer.log(
+          'hit, 请求文件并发推送, count: ${pendingUploads.length}, concurrency: $_pushConcurrency');
+      var next = 0;
+      Future<void> uploadWorker() async {
+        while (true) {
+          _ensureAlive();
+          final index = next++;
+          if (index >= pendingUploads.length) {
+            return;
+          }
+          final r = pendingUploads[index];
+          await store.write(requestFileOf(r.id),
+              Uint8List.fromList(utf8.encode(jsonEncode(_requestPayloadJson(r)))));
+          await db.setSyncState(r.id, AppDb.kindRequest,
+              _canonicalRequestJson(_requestFullJson(r, deviceId, deviceName)));
+          _stats.uploaded++;
+          developer.log('done, 请求已推送, id: ${r.id}, name: ${r.name}');
+        }
+      }
+
+      final workers = pendingUploads.length < _pushConcurrency
+          ? pendingUploads.length
+          : _pushConcurrency;
+      await Future.wait(List.generate(workers, (_) => uploadWorker()));
     }
 
     for (final e in await db.allEnvironments()) {

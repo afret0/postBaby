@@ -7,26 +7,45 @@ import 'package:http/testing.dart';
 import 'package:postbaby/sync/server_store.dart';
 
 void main() {
-  test('normalizeBaseUrl 只清理不补 scheme', () {
+  test('normalizeBaseUrl 自动补 scheme：域名 https，ip/端口/localhost http', () {
     expect(ServerStore.normalizeBaseUrl(' api-doc.example.com/ '),
-        'api-doc.example.com');
+        'https://api-doc.example.com');
+    expect(ServerStore.normalizeBaseUrl('api-doc.example.com:443'),
+        'https://api-doc.example.com:443');
+    expect(ServerStore.normalizeBaseUrl('api-doc.example.com:8090'),
+        'http://api-doc.example.com:8090');
+    expect(ServerStore.normalizeBaseUrl('192.168.1.5'),
+        'http://192.168.1.5');
+    expect(ServerStore.normalizeBaseUrl('192.168.1.5:8090'),
+        'http://192.168.1.5:8090');
+    expect(ServerStore.normalizeBaseUrl('localhost:8090'),
+        'http://localhost:8090');
+    expect(ServerStore.normalizeBaseUrl('mbp-2023.local'),
+        'http://mbp-2023.local');
+    expect(ServerStore.normalizeBaseUrl('[::1]:8090'), 'http://[::1]:8090');
     expect(ServerStore.normalizeBaseUrl('https://a.example.com///'),
         'https://a.example.com');
+    expect(ServerStore.normalizeBaseUrl('http://a.example.com/'),
+        'http://a.example.com');
+    expect(ServerStore.normalizeBaseUrl('  '), '');
     expect(ServerStore.hasScheme('https://a.example.com'), true);
     expect(ServerStore.hasScheme('http://a.example.com'), true);
     expect(ServerStore.hasScheme('a.example.com'), false);
   });
 
-  test('缺 scheme 探活直接报错', () async {
+  test('缺 scheme 构造后自动补全并正常探活', () async {
+    final seen = <Uri>[];
     final store = ServerStore(
       baseUrl: 'api-doc.example.com',
       token: 't',
-      client: MockClient((_) async => http.Response('{}', 200)),
+      client: MockClient((request) async {
+        seen.add(request.url);
+        return http.Response('{}', 200);
+      }),
     );
-    await expectLater(
-        store.ensureReady(),
-        throwsA(predicate(
-            (e) => '$e'.contains('must start with http:// or https://'))));
+    expect(store.baseUrl, 'https://api-doc.example.com');
+    await store.ensureReady();
+    expect(seen.single.toString(), 'https://api-doc.example.com/api/me');
   });
 
   test('GET 遇 308 不跟随直接报错并给出最终地址', () async {

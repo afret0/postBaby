@@ -84,4 +84,48 @@ void main() {
     state.dispose();
     await db.close();
   });
+
+  testWidgets('立即同步完成后弹出结果弹窗', (tester) async {
+    final db = AppDb(NativeDatabase.memory());
+    await db.setSetting(AppDb.syncAutoKey, 'false');
+    final store = GatedStore();
+    store.gate.complete();
+    final sync = SyncEngine(db, storeOverride: store);
+    await sync.init();
+    final state = AppState(db, sync);
+    await state.init();
+
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      theme: buildPbTheme(Brightness.dark),
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => Center(
+            child: ElevatedButton(
+              onPressed: () => showSettings(context, state),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await tester.tap(find.text('立即同步'));
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    expect(find.text('同步完成'), findsOneWidget);
+    expect(find.text('上传请求文件'), findsOneWidget);
+    expect(find.text('下载更新'), findsOneWidget);
+    expect(find.text('知道了'), findsOneWidget);
+
+    await tester.tap(find.text('知道了'));
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    expect(find.text('同步完成'), findsNothing);
+
+    sync.dispose();
+    state.dispose();
+    await db.close();
+  });
 }
