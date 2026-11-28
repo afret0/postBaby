@@ -11,6 +11,7 @@ import '../data/app_db.dart';
 import '../state/app_state.dart';
 import 'conflict_dialog.dart';
 import 'env_manager.dart';
+import 'history_dialog.dart';
 import 'publish_dialog.dart';
 import 'request_editor.dart';
 import 'response_viewer.dart';
@@ -248,6 +249,11 @@ class _HomePageState extends State<HomePage> {
                   },
           ),
           PbIconButton(
+            icon: Icons.history_outlined,
+            tooltip: '历史版本',
+            onPressed: () => showHistory(context, state),
+          ),
+          PbIconButton(
             icon: Icons.settings_outlined,
             tooltip: '设置',
             onPressed: () => showSettings(context, state),
@@ -282,6 +288,12 @@ class _HomePageState extends State<HomePage> {
                 title: '重命名工作空间', initial: currentName ?? '');
             if (name != null && name.isNotEmpty) {
               await state.renameWorkspace(state.workspaceId!, name);
+            }
+          case 'history':
+            if (context.mounted) {
+              await showHistory(context, state,
+                  recordId: state.workspaceId,
+                  title: '历史 · ${currentName ?? '工作空间'}');
             }
           case 'delete':
             final ok = await confirmDanger(context,
@@ -319,6 +331,10 @@ class _HomePageState extends State<HomePage> {
           const PopupMenuItem(
             value: 'rename',
             child: Text('重命名当前空间', style: TextStyle(fontSize: 12.5)),
+          ),
+          const PopupMenuItem(
+            value: 'history',
+            child: Text('历史版本', style: TextStyle(fontSize: 12.5)),
           ),
           PopupMenuItem(
             value: 'delete',
@@ -479,6 +495,12 @@ class _HomePageState extends State<HomePage> {
                       }
                     case 'export':
                       await _exportCollection(collection);
+                    case 'history':
+                      if (context.mounted) {
+                        await showHistory(context, state,
+                            recordId: collection.id,
+                            title: '历史 · ${collection.name}');
+                      }
                     case 'publish':
                       if (context.mounted) {
                         await showPublishDialog(context, state, collection);
@@ -502,6 +524,10 @@ class _HomePageState extends State<HomePage> {
                       value: 'export',
                       child: Text('导出 Postman JSON',
                           style: TextStyle(fontSize: 12.5))),
+                  const PopupMenuItem(
+                      value: 'history',
+                      child:
+                          Text('历史版本', style: TextStyle(fontSize: 12.5))),
                   const PopupMenuItem(
                       value: 'publish',
                       child:

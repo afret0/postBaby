@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data/app_db.dart';
 import '../state/app_state.dart';
+import 'history_dialog.dart';
 import 'theme.dart';
 import 'variables_editor.dart';
 import 'widgets.dart';
@@ -194,6 +195,26 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
                                               isDense: true,
                                               border: InputBorder.none),
                                     ),
+                        ),
+                        PbIconButton(
+                          icon: Icons.history_outlined,
+                          tooltip: '历史版本',
+                          onPressed: () async {
+                            await _persist();
+                            if (!context.mounted) {
+                              return;
+                            }
+                            final id = _globalsSelected
+                                ? AppDb.globalsId
+                                : _selectedEnvId;
+                            if (id != null) {
+                              await showHistory(context, state,
+                                  recordId: id,
+                                  title: _globalsSelected
+                                      ? '历史 · Globals'
+                                      : '历史 · ${env?.name ?? ''}');
+                            }
+                          },
                         ),
                         if (!_globalsSelected && env != null) ...[
                           PbIconButton(

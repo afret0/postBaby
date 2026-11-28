@@ -10,6 +10,7 @@ import '../grpc/proto_parser.dart';
 import '../http/request_runner.dart';
 import '../state/app_state.dart';
 import 'grpc_method_dialog.dart';
+import 'history_dialog.dart';
 import 'theme.dart';
 import 'variables_editor.dart';
 import 'widgets.dart';
@@ -224,6 +225,12 @@ class _RequestEditorState extends State<RequestEditor>
                 state.updateOpenRequest(request.copyWith(name: name));
               },
             ),
+          ),
+          PbIconButton(
+            icon: Icons.history_outlined,
+            tooltip: '历史版本',
+            onPressed: () => showHistory(context, state,
+                recordId: request.id, title: '历史 · ${request.name}'),
           ),
           PbIconButton(
             icon: Icons.copy_outlined,

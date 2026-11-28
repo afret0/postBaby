@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
@@ -118,6 +119,20 @@ class Tombstones extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+class HistoryEntries extends Table {
+  TextColumn get id => text()();
+  TextColumn get kind => text()();
+  TextColumn get recordId => text()();
+  TextColumn get name => text().withDefault(const Constant(''))();
+  TextColumn get op => text()();
+  TextColumn get json => text()();
+  IntColumn get size => integer()();
+  IntColumn get createAt => integer()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 class KvEntry {
   KvEntry({
     required this.key,
@@ -178,6 +193,7 @@ class KvEntry {
   SyncState,
   SyncConflicts,
   Tombstones,
+  HistoryEntries,
 ])
 class AppDb extends _$AppDb {
   AppDb(super.executor, {int Function()? clock})
@@ -203,6 +219,17 @@ class AppDb extends _$AppDb {
   static const tombstoneRetentionDaysKey = 'tombstoneRetentionDays';
   static const defaultTombstoneRetentionDays = 90;
   static const defaultRequestTimeoutSec = 30;
+
+  static const historyRetentionDaysKey = 'historyRetentionDays';
+  static const historyMaxMbKey = 'historyMaxMb';
+  static const defaultHistoryRetentionDays = 90;
+  static const defaultHistoryMaxMb = 200;
+  static const historyRetentionDaysMax = 3650;
+  static const historyMaxMbMax = 2048;
+  static const historyPageSize = 200;
+  static const historyOpCreate = 'create';
+  static const historyOpSave = 'save';
+  static const historyOpDelete = 'delete';
 
   static const syncProtocolKey = 'syncProtocol';
   static const syncAutoKey = 'syncAuto';
@@ -257,12 +284,17 @@ class AppDb extends _$AppDb {
       );
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
+        },
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            await m.createTable(historyEntries);
+          }
         },
       );
 
@@ -325,12 +357,21 @@ class AppDb extends _$AppDb {
     final existing =
         await (select(globals)..where((t) => t.id.equals(globalsId)))
             .getSingleOrNull();
+    final varsJson = KvEntry.listToJson(vars);
     await into(globals).insertOnConflictUpdate(GlobalsCompanion(
       id: const Value(globalsId),
-      vars: Value(KvEntry.listToJson(vars)),
+      vars: Value(varsJson),
       createAt: Value(existing?.createAt ?? now),
       updateAt: Value(now),
     ));
+    await _recordSave(
+        kindGlobals,
+        globalsId,
+        'Globals',
+        existing == null
+            ? null
+            : _globalsContent(existing.id, existing.vars, existing.createAt),
+        _globalsContent(globalsId, varsJson, existing?.createAt ?? now));
   }
 
   Future<String> createWorkspace(String name) async {
@@ -342,12 +383,27 @@ class AppDb extends _$AppDb {
       createAt: now,
       updateAt: now,
     ));
+    await _recordHistory(
+        kindWorkspace, id, name, historyOpCreate, _wsContent(id, name, null, now));
     return id;
   }
 
-  Future<void> renameWorkspace(String id, String name) =>
-      (update(workspaces)..where((t) => t.id.equals(id))).write(
-          WorkspacesCompanion(name: Value(name), updateAt: Value(clock())));
+  Future<void> renameWorkspace(String id, String name) async {
+    final existing =
+        await (select(workspaces)..where((t) => t.id.equals(id)))
+            .getSingleOrNull();
+    await (update(workspaces)..where((t) => t.id.equals(id))).write(
+        WorkspacesCompanion(name: Value(name), updateAt: Value(clock())));
+    if (existing != null) {
+      await _recordSave(
+          kindWorkspace,
+          id,
+          name,
+          _wsContent(existing.id, existing.name, existing.sortKey,
+              existing.createAt),
+          _wsContent(id, name, existing.sortKey, existing.createAt));
+    }
+  }
 
   Future<String> createCollection(String workspaceId, String name) async {
     final id = _uuid.v4();
@@ -359,16 +415,32 @@ class AppDb extends _$AppDb {
       createAt: now,
       updateAt: now,
     ));
+    await _recordHistory(kindCollection, id, name, historyOpCreate,
+        _colContent(id, workspaceId, name, '', null, now));
     return id;
   }
 
   Future<void> updateCollectionMeta(
-          String id, String name, String description) =>
-      (update(collections)..where((t) => t.id.equals(id))).write(
-          CollectionsCompanion(
-              name: Value(name),
-              description: Value(description),
-              updateAt: Value(clock())));
+      String id, String name, String description) async {
+    final existing =
+        await (select(collections)..where((t) => t.id.equals(id)))
+            .getSingleOrNull();
+    await (update(collections)..where((t) => t.id.equals(id))).write(
+        CollectionsCompanion(
+            name: Value(name),
+            description: Value(description),
+            updateAt: Value(clock())));
+    if (existing != null) {
+      await _recordSave(
+          kindCollection,
+          id,
+          name,
+          _colContent(existing.id, existing.workspaceId, existing.name,
+              existing.description, existing.sortKey, existing.createAt),
+          _colContent(id, existing.workspaceId, name, description,
+              existing.sortKey, existing.createAt));
+    }
+  }
 
   Future<String> createRequest(String collectionId,
       {String name = 'New Request',
@@ -385,35 +457,63 @@ class AppDb extends _$AppDb {
       createAt: now,
       updateAt: now,
     ));
+    final created =
+        await (select(requests)..where((t) => t.id.equals(id))).getSingle();
+    await _recordHistory(
+        kindRequest, id, name, historyOpCreate, _reqContent(created));
     return id;
   }
 
-  Future<void> saveRequest(Request req) =>
-      (update(requests)..where((t) => t.id.equals(req.id)))
-          .write(req.toCompanion(false).copyWith(updateAt: Value(clock())));
+  Future<void> saveRequest(Request req) async {
+    final existing =
+        await (select(requests)..where((t) => t.id.equals(req.id)))
+            .getSingleOrNull();
+    await (update(requests)..where((t) => t.id.equals(req.id)))
+        .write(req.toCompanion(false).copyWith(updateAt: Value(clock())));
+    await _recordSave(kindRequest, req.id, req.name,
+        existing == null ? null : _reqContent(existing), _reqContent(req));
+  }
 
   Future<String> createEnvironment(String workspaceId, String name,
       {List<KvEntry> vars = const []}) async {
     final id = _uuid.v4();
     final now = clock();
+    final varsJson = KvEntry.listToJson(vars);
     await into(environments).insert(EnvironmentsCompanion.insert(
       id: id,
       workspaceId: workspaceId,
       name: name,
-      vars: Value(KvEntry.listToJson(vars)),
+      vars: Value(varsJson),
       createAt: now,
       updateAt: now,
     ));
+    await _recordHistory(kindEnvironment, id, name, historyOpCreate,
+        _envContent(id, workspaceId, name, varsJson, null, now));
     return id;
   }
 
   Future<void> saveEnvironment(
-          String id, String name, List<KvEntry> vars) =>
-      (update(environments)..where((t) => t.id.equals(id))).write(
-          EnvironmentsCompanion(
-              name: Value(name),
-              vars: Value(KvEntry.listToJson(vars)),
-              updateAt: Value(clock())));
+      String id, String name, List<KvEntry> vars) async {
+    final existing =
+        await (select(environments)..where((t) => t.id.equals(id)))
+            .getSingleOrNull();
+    final varsJson = KvEntry.listToJson(vars);
+    await (update(environments)..where((t) => t.id.equals(id))).write(
+        EnvironmentsCompanion(
+            name: Value(name),
+            vars: Value(varsJson),
+            updateAt: Value(clock())));
+    if (existing != null) {
+      await _recordSave(
+          kindEnvironment,
+          id,
+          name,
+          _envContent(existing.id, existing.workspaceId, existing.name,
+              existing.vars, existing.sortKey, existing.createAt),
+          _envContent(id, existing.workspaceId, name, varsJson,
+              existing.sortKey, existing.createAt));
+    }
+  }
 
   Future<void> tombstone(String kind, String id) async {
     final now = clock();
@@ -426,11 +526,20 @@ class AppDb extends _$AppDb {
 
   Future<void> deleteWorkspace(String id) async {
     await tombstone(kindWorkspace, id);
+    final ws = await (select(workspaces)..where((t) => t.id.equals(id)))
+        .getSingleOrNull();
+    if (ws != null) {
+      await _recordHistory(kindWorkspace, id, ws.name, historyOpDelete,
+          _wsContent(ws.id, ws.name, ws.sortKey, ws.createAt));
+    }
     for (final c in await collectionsOf(id)) {
       await deleteCollection(c.id);
     }
     for (final e in await environmentsOf(id)) {
       await tombstone(kindEnvironment, e.id);
+      await _recordHistory(kindEnvironment, e.id, e.name, historyOpDelete,
+          _envContent(e.id, e.workspaceId, e.name, e.vars, e.sortKey,
+              e.createAt));
       await (delete(environments)..where((t) => t.id.equals(e.id))).go();
     }
     await (delete(workspaces)..where((t) => t.id.equals(id))).go();
@@ -444,8 +553,17 @@ class AppDb extends _$AppDb {
 
   Future<void> deleteCollection(String id) async {
     await tombstone(kindCollection, id);
+    final col = await (select(collections)..where((t) => t.id.equals(id)))
+        .getSingleOrNull();
+    if (col != null) {
+      await _recordHistory(kindCollection, id, col.name, historyOpDelete,
+          _colContent(col.id, col.workspaceId, col.name, col.description,
+              col.sortKey, col.createAt));
+    }
     for (final r in await requestsOf(id)) {
       await tombstone(kindRequest, r.id);
+      await _recordHistory(
+          kindRequest, r.id, r.name, historyOpDelete, _reqContent(r));
     }
     await (delete(requests)..where((t) => t.collectionId.equals(id))).go();
     await (delete(collections)..where((t) => t.id.equals(id))).go();
@@ -454,6 +572,12 @@ class AppDb extends _$AppDb {
 
   Future<void> deleteRequest(String id) async {
     await tombstone(kindRequest, id);
+    final req = await (select(requests)..where((t) => t.id.equals(id)))
+        .getSingleOrNull();
+    if (req != null) {
+      await _recordHistory(
+          kindRequest, id, req.name, historyOpDelete, _reqContent(req));
+    }
     await (delete(requests)..where((t) => t.id.equals(id))).go();
   }
 
@@ -479,6 +603,13 @@ class AppDb extends _$AppDb {
 
   Future<void> deleteEnvironment(String id) async {
     await tombstone(kindEnvironment, id);
+    final env = await (select(environments)..where((t) => t.id.equals(id)))
+        .getSingleOrNull();
+    if (env != null) {
+      await _recordHistory(kindEnvironment, id, env.name, historyOpDelete,
+          _envContent(env.id, env.workspaceId, env.name, env.vars,
+              env.sortKey, env.createAt));
+    }
     await (delete(environments)..where((t) => t.id.equals(id))).go();
   }
 
@@ -489,6 +620,300 @@ class AppDb extends _$AppDb {
     final cutoff = clock() - days * msPerDay;
     return (delete(tombstones)..where((t) => t.deletedAt.isSmallerThanValue(cutoff)))
         .go();
+  }
+
+  Map<String, dynamic> _wsContent(
+          String id, String name, int? sortKey, int createAt) =>
+      {'id': id, 'name': name, 'sortKey': sortKey, 'createAt': createAt};
+
+  Map<String, dynamic> _colContent(String id, String workspaceId, String name,
+          String description, int? sortKey, int createAt) =>
+      {
+        'id': id,
+        'workspaceId': workspaceId,
+        'name': name,
+        'description': description,
+        'sortKey': sortKey,
+        'createAt': createAt,
+      };
+
+  Map<String, dynamic> _reqContent(Request r) => {
+        'id': r.id,
+        'collectionId': r.collectionId,
+        'name': r.name,
+        'method': r.method,
+        'url': r.url,
+        'headers': r.headers,
+        'params': r.params,
+        'bodyMode': r.bodyMode,
+        'body': r.body,
+        'description': r.description,
+        'sortKey': r.sortKey,
+        'createAt': r.createAt,
+      };
+
+  Map<String, dynamic> _envContent(String id, String workspaceId, String name,
+          String vars, int? sortKey, int createAt) =>
+      {
+        'id': id,
+        'workspaceId': workspaceId,
+        'name': name,
+        'vars': vars,
+        'sortKey': sortKey,
+        'createAt': createAt,
+      };
+
+  Map<String, dynamic> _globalsContent(String id, String vars, int createAt) =>
+      {'id': id, 'vars': vars, 'createAt': createAt};
+
+  Future<void> _recordHistory(String kind, String recordId, String name,
+      String op, Map<String, dynamic> content) async {
+    final json = jsonEncode(content);
+    await into(historyEntries).insert(HistoryEntriesCompanion.insert(
+      id: _uuid.v4(),
+      kind: kind,
+      recordId: recordId,
+      name: Value(name),
+      op: op,
+      json: json,
+      size: utf8.encode(json).length,
+      createAt: clock(),
+    ));
+    await purgeHistory();
+  }
+
+  Future<void> _recordSave(
+      String kind,
+      String recordId,
+      String name,
+      Map<String, dynamic>? oldContent,
+      Map<String, dynamic> newContent) async {
+    if (oldContent != null &&
+        jsonEncode(oldContent) == jsonEncode(newContent)) {
+      return;
+    }
+    await _recordHistory(
+        kind,
+        recordId,
+        name,
+        oldContent == null ? historyOpCreate : historyOpSave,
+        newContent);
+  }
+
+  Future<int> purgeHistory() async {
+    final days = int.tryParse(await setting(historyRetentionDaysKey,
+            fallback: '$defaultHistoryRetentionDays')) ??
+        defaultHistoryRetentionDays;
+    final maxMb = int.tryParse(
+            await setting(historyMaxMbKey, fallback: '$defaultHistoryMaxMb')) ??
+        defaultHistoryMaxMb;
+    final cutoff = clock() - days * msPerDay;
+    var removed = await (delete(historyEntries)
+          ..where((t) => t.createAt.isSmallerThanValue(cutoff)))
+        .go();
+    final maxBytes = maxMb * 1024 * 1024;
+    var total = await _historyTotalBytes();
+    if (total > maxBytes) {
+      final oldest = await (select(historyEntries)
+            ..orderBy([(t) => OrderingTerm.asc(t.createAt)]))
+          .get();
+      final dropIds = <String>[];
+      for (final row in oldest) {
+        if (total <= maxBytes) {
+          break;
+        }
+        dropIds.add(row.id);
+        total -= row.size;
+      }
+      if (dropIds.isNotEmpty) {
+        removed += await (delete(historyEntries)
+              ..where((t) => t.id.isIn(dropIds)))
+            .go();
+      }
+    }
+    if (removed > 0) {
+      developer.log('done, 历史清理, removed: $removed, remainBytes: $total');
+    }
+    return removed;
+  }
+
+  Future<int> _historyTotalBytes() async {
+    final sum = await customSelect(
+            'SELECT COALESCE(SUM(size), 0) AS total FROM history_entries')
+        .getSingle();
+    return sum.read<int>('total');
+  }
+
+  Future<int> historyTotalBytes() => _historyTotalBytes();
+
+  Future<List<HistoryEntry>> historyPage(
+      {String? kind, String? recordId, int? before, int limit = historyPageSize}) {
+    final query = select(historyEntries);
+    if (kind != null) {
+      query.where((t) => t.kind.equals(kind));
+    }
+    if (recordId != null) {
+      query.where((t) => t.recordId.equals(recordId));
+    }
+    if (before != null) {
+      query.where((t) => t.createAt.isSmallerThanValue(before));
+    }
+    query
+      ..orderBy([(t) => OrderingTerm.desc(t.createAt)])
+      ..limit(limit);
+    return query.get();
+  }
+
+  Future<HistoryEntry?> latestHistoryOf(String recordId) async {
+    final rows = await (select(historyEntries)
+          ..where((t) => t.recordId.equals(recordId))
+          ..orderBy([(t) => OrderingTerm.desc(t.createAt)])
+          ..limit(1))
+        .get();
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  Future<void> restoreHistory(HistoryEntry entry) async {
+    final content = jsonDecode(entry.json) as Map<String, dynamic>;
+    await _restoreAncestors(entry.kind, content);
+    final existing = await _existingContent(entry.kind, entry.recordId);
+    if (existing != null) {
+      final latest = await latestHistoryOf(entry.recordId);
+      if (latest == null || latest.json != jsonEncode(existing)) {
+        await _recordHistory(entry.kind, entry.recordId,
+            existing['name'] as String? ?? '', historyOpSave, existing);
+      }
+    }
+    await _writeContent(entry.kind, entry.recordId, content);
+    await removeTombstone(entry.recordId);
+    if (existing == null ||
+        jsonEncode(existing) != jsonEncode(content)) {
+      await _recordHistory(entry.kind, entry.recordId,
+          content['name'] as String? ?? '', historyOpSave, content);
+    }
+    developer.log(
+        'done, 历史回滚, kind: ${entry.kind}, recordId: ${entry.recordId}, op: ${entry.op}');
+  }
+
+  Future<Map<String, dynamic>?> _existingContent(
+      String kind, String recordId) async {
+    switch (kind) {
+      case kindWorkspace:
+        final r = await (select(workspaces)
+              ..where((t) => t.id.equals(recordId)))
+            .getSingleOrNull();
+        return r == null ? null : _wsContent(r.id, r.name, r.sortKey, r.createAt);
+      case kindCollection:
+        final r = await (select(collections)
+              ..where((t) => t.id.equals(recordId)))
+            .getSingleOrNull();
+        return r == null
+            ? null
+            : _colContent(r.id, r.workspaceId, r.name, r.description,
+                r.sortKey, r.createAt);
+      case kindRequest:
+        final r = await (select(requests)..where((t) => t.id.equals(recordId)))
+            .getSingleOrNull();
+        return r == null ? null : _reqContent(r);
+      case kindEnvironment:
+        final r = await (select(environments)
+              ..where((t) => t.id.equals(recordId)))
+            .getSingleOrNull();
+        return r == null
+            ? null
+            : _envContent(r.id, r.workspaceId, r.name, r.vars, r.sortKey,
+                r.createAt);
+      case kindGlobals:
+        final r = await (select(globals)..where((t) => t.id.equals(recordId)))
+            .getSingleOrNull();
+        return r == null ? null : _globalsContent(r.id, r.vars, r.createAt);
+    }
+    return null;
+  }
+
+  Future<void> _restoreAncestors(
+      String kind, Map<String, dynamic> content) async {
+    String? parentId;
+    String? parentKind;
+    if (kind == kindRequest) {
+      parentId = content['collectionId'] as String?;
+      parentKind = kindCollection;
+    } else if (kind == kindCollection || kind == kindEnvironment) {
+      parentId = content['workspaceId'] as String?;
+      parentKind = kindWorkspace;
+    }
+    if (parentId == null || parentKind == null) {
+      return;
+    }
+    final parentExists = await _existingContent(parentKind, parentId);
+    if (parentExists != null) {
+      return;
+    }
+    final parentEntry = await latestHistoryOf(parentId);
+    if (parentEntry == null) {
+      developer.log(
+          'skip, 上级对象无历史无法自动恢复, parentKind: $parentKind, parentId: $parentId');
+      return;
+    }
+    await restoreHistory(parentEntry);
+  }
+
+  Future<void> _writeContent(
+      String kind, String recordId, Map<String, dynamic> content) async {
+    final now = clock();
+    switch (kind) {
+      case kindWorkspace:
+        await into(workspaces).insertOnConflictUpdate(WorkspacesCompanion(
+          id: Value(recordId),
+          name: Value(content['name'] as String),
+          sortKey: Value(content['sortKey'] as int?),
+          createAt: Value(content['createAt'] as int),
+          updateAt: Value(now),
+        ));
+      case kindCollection:
+        await into(collections).insertOnConflictUpdate(CollectionsCompanion(
+          id: Value(recordId),
+          workspaceId: Value(content['workspaceId'] as String),
+          name: Value(content['name'] as String),
+          description: Value(content['description'] as String? ?? ''),
+          sortKey: Value(content['sortKey'] as int?),
+          createAt: Value(content['createAt'] as int),
+          updateAt: Value(now),
+        ));
+      case kindRequest:
+        await into(requests).insertOnConflictUpdate(RequestsCompanion(
+          id: Value(recordId),
+          collectionId: Value(content['collectionId'] as String),
+          name: Value(content['name'] as String),
+          method: Value(content['method'] as String? ?? 'GET'),
+          url: Value(content['url'] as String? ?? ''),
+          headers: Value(content['headers'] as String? ?? '[]'),
+          params: Value(content['params'] as String? ?? '[]'),
+          bodyMode: Value(content['bodyMode'] as String? ?? 'none'),
+          body: Value(content['body'] as String? ?? ''),
+          description: Value(content['description'] as String? ?? ''),
+          sortKey: Value(content['sortKey'] as int?),
+          createAt: Value(content['createAt'] as int),
+          updateAt: Value(now),
+        ));
+      case kindEnvironment:
+        await into(environments).insertOnConflictUpdate(EnvironmentsCompanion(
+          id: Value(recordId),
+          workspaceId: Value(content['workspaceId'] as String),
+          name: Value(content['name'] as String),
+          vars: Value(content['vars'] as String? ?? '[]'),
+          sortKey: Value(content['sortKey'] as int?),
+          createAt: Value(content['createAt'] as int),
+          updateAt: Value(now),
+        ));
+      case kindGlobals:
+        await into(globals).insertOnConflictUpdate(GlobalsCompanion(
+          id: Value(recordId),
+          vars: Value(content['vars'] as String? ?? '[]'),
+          createAt: Value(content['createAt'] as int),
+          updateAt: Value(now),
+        ));
+    }
   }
 
   Future<void> ensureDeviceIdentity() async {
@@ -558,64 +983,126 @@ class AppDb extends _$AppDb {
   Future<void> removeTombstone(String id) =>
       (delete(tombstones)..where((t) => t.id.equals(id))).go();
 
-  Future<void> applyRemoteWorkspace(RemoteWorkspaceFields f) =>
-      into(workspaces).insertOnConflictUpdate(WorkspacesCompanion(
-        id: Value(f.id),
-        name: Value(f.name),
-        sortKey: Value(f.sortKey),
-        createAt: Value(f.createAt),
-        updateAt: Value(f.updateAt),
-      ));
+  Future<void> applyRemoteWorkspace(RemoteWorkspaceFields f) async {
+    final existing =
+        await (select(workspaces)..where((t) => t.id.equals(f.id)))
+            .getSingleOrNull();
+    await into(workspaces).insertOnConflictUpdate(WorkspacesCompanion(
+      id: Value(f.id),
+      name: Value(f.name),
+      sortKey: Value(f.sortKey),
+      createAt: Value(f.createAt),
+      updateAt: Value(f.updateAt),
+    ));
+    await _recordSave(
+        kindWorkspace,
+        f.id,
+        f.name,
+        existing == null
+            ? null
+            : _wsContent(existing.id, existing.name, existing.sortKey,
+                existing.createAt),
+        _wsContent(f.id, f.name, f.sortKey, f.createAt));
+  }
 
   Future<void> applyRemoteCollection(
-          String id,
-          String workspaceId,
-          String name,
-          String description,
-          int? sortKey,
-          int createAt,
-          int updateAt) =>
-      into(collections).insertOnConflictUpdate(CollectionsCompanion(
-        id: Value(id),
-        workspaceId: Value(workspaceId),
-        name: Value(name),
-        description: Value(description),
-        sortKey: Value(sortKey),
-        createAt: Value(createAt),
-        updateAt: Value(updateAt),
-      ));
+      String id,
+      String workspaceId,
+      String name,
+      String description,
+      int? sortKey,
+      int createAt,
+      int updateAt) async {
+    final existing =
+        await (select(collections)..where((t) => t.id.equals(id)))
+            .getSingleOrNull();
+    await into(collections).insertOnConflictUpdate(CollectionsCompanion(
+      id: Value(id),
+      workspaceId: Value(workspaceId),
+      name: Value(name),
+      description: Value(description),
+      sortKey: Value(sortKey),
+      createAt: Value(createAt),
+      updateAt: Value(updateAt),
+    ));
+    await _recordSave(
+        kindCollection,
+        id,
+        name,
+        existing == null
+            ? null
+            : _colContent(existing.id, existing.workspaceId, existing.name,
+                existing.description, existing.sortKey, existing.createAt),
+        _colContent(id, workspaceId, name, description, sortKey, createAt));
+  }
 
-  Future<void> applyRemoteRequest(Request row) =>
-      into(requests).insertOnConflictUpdate(row.toCompanion(false));
+  Future<void> applyRemoteRequest(Request row) async {
+    final existing =
+        await (select(requests)..where((t) => t.id.equals(row.id)))
+            .getSingleOrNull();
+    await into(requests).insertOnConflictUpdate(row.toCompanion(false));
+    await _recordSave(kindRequest, row.id, row.name,
+        existing == null ? null : _reqContent(existing), _reqContent(row));
+  }
 
   Future<void> applyRemoteEnvironment(
-          String id,
-          String workspaceId,
-          String name,
-          String varsJson,
-          int? sortKey,
-          int createAt,
-          int updateAt) =>
-      into(environments).insertOnConflictUpdate(EnvironmentsCompanion(
-        id: Value(id),
-        workspaceId: Value(workspaceId),
-        name: Value(name),
-        vars: Value(varsJson),
-        sortKey: Value(sortKey),
-        createAt: Value(createAt),
-        updateAt: Value(updateAt),
-      ));
+      String id,
+      String workspaceId,
+      String name,
+      String varsJson,
+      int? sortKey,
+      int createAt,
+      int updateAt) async {
+    final existing =
+        await (select(environments)..where((t) => t.id.equals(id)))
+            .getSingleOrNull();
+    await into(environments).insertOnConflictUpdate(EnvironmentsCompanion(
+      id: Value(id),
+      workspaceId: Value(workspaceId),
+      name: Value(name),
+      vars: Value(varsJson),
+      sortKey: Value(sortKey),
+      createAt: Value(createAt),
+      updateAt: Value(updateAt),
+    ));
+    await _recordSave(
+        kindEnvironment,
+        id,
+        name,
+        existing == null
+            ? null
+            : _envContent(existing.id, existing.workspaceId, existing.name,
+                existing.vars, existing.sortKey, existing.createAt),
+        _envContent(id, workspaceId, name, varsJson, sortKey, createAt));
+  }
 
   Future<void> applyRemoteGlobals(
-          String id, String varsJson, int createAt, int updateAt) =>
-      into(globals).insertOnConflictUpdate(GlobalsCompanion(
-        id: Value(id),
-        vars: Value(varsJson),
-        createAt: Value(createAt),
-        updateAt: Value(updateAt),
-      ));
+      String id, String varsJson, int createAt, int updateAt) async {
+    final existing =
+        await (select(globals)..where((t) => t.id.equals(id)))
+            .getSingleOrNull();
+    await into(globals).insertOnConflictUpdate(GlobalsCompanion(
+      id: Value(id),
+      vars: Value(varsJson),
+      createAt: Value(createAt),
+      updateAt: Value(updateAt),
+    ));
+    await _recordSave(
+        kindGlobals,
+        id,
+        'Globals',
+        existing == null
+            ? null
+            : _globalsContent(existing.id, existing.vars, existing.createAt),
+        _globalsContent(id, varsJson, createAt));
+  }
 
   Future<void> applyRemoteHardDelete(String kind, String id) async {
+    final existing = await _existingContent(kind, id);
+    if (existing != null) {
+      await _recordHistory(kind, id, existing['name'] as String? ?? '',
+          historyOpDelete, existing);
+    }
     switch (kind) {
       case kindWorkspace:
         await (delete(workspaces)..where((t) => t.id.equals(id))).go();

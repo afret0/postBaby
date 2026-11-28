@@ -55,6 +55,10 @@ class AppState extends ChangeNotifier {
       'dark' => ThemeMode.dark,
       _ => ThemeMode.system,
     };
+    final purged = await db.purgeHistory();
+    if (purged > 0) {
+      developer.log('done, 启动清理过期历史, purged: $purged');
+    }
     workspaces = await db.workspacesOrdered();
     if (workspaces.isEmpty) {
       final id = await db.createWorkspace('My Workspace');
@@ -387,6 +391,20 @@ class AppState extends ChangeNotifier {
     globals = vars;
     notifyListeners();
     unawaited(sync.requestSync('globalsSaved'));
+  }
+
+  Future<void> restoreHistoryEntry(HistoryEntry entry) async {
+    await flushPendingSave();
+    await db.restoreHistory(entry);
+    await refreshAfterSync();
+    if (entry.kind == AppDb.kindRequest &&
+        requests.any((r) => r.id == entry.recordId)) {
+      selectRequest(entry.recordId);
+    }
+    showToast(entry.op == AppDb.historyOpDelete
+        ? '已恢复「${entry.name}」'
+        : '已回滚「${entry.name}」');
+    unawaited(sync.requestSync('historyRestored'));
   }
 
   Map<String, String> effectiveVars() {

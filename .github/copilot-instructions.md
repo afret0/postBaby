@@ -43,6 +43,7 @@ go run . -migrate-from sqlite -migrate-from-dsn a.db -migrate-to mysql -migrate-
 - 冲突语义：请求 body 走 diff3 按块裁决，环境/globals 整体二选一；**resolveConflict 裁决后必须把 sync base 重置为远端快照**，否则下一轮 pull 会再次 diff3 出同一冲突（真实 bug，勿回退）。
 - 墓碑语义：本地 updateAt 晚于 base 的编辑会**复活**被删记录（新编辑赢删除）；墓碑保留 90 天。
 - 同步引擎测试注入：`SyncEngine(db, storeOverride: fakeStore)`，先 `init()` 再 `requestSync('manual')`；autoSync=false 只拦非 manual。
+- 历史版本（仅本机，2026-11-28）：`HistoryEntries` 表（drift 坑：表名 `Histories` 会生成 `Historie`，故命名 `HistoryEntries`）；**每条=改动后的全量内容快照（后像），delete 条目存删除前内容**；内容比对排除 updateAt（jsonEncode 相等不记录），全部写入口与 applyRemote* 都收口在 `_recordHistory`/`_recordSave`；wipeForRebuild 不记（内部重建）。不进 manifest、不参与同步。清理在启动 + 每次写入顺带跑 `purgeHistory`：默认 90 天 / 200 MB（settings `historyRetentionDays`/`historyMaxMb`，设置页可改，上限 3650 天 / 2048 MB），超限全局最旧优先淘汰。回滚 `restoreHistory`：先自动恢复缺失上级（用其最新历史）→ 当前内容与最新条目不同则先补记当前 → 写回并刷新 updateAt（作为新编辑同步、清墓碑，沿用「新编辑赢删除」）→ 追加新版本条目。`test/history_test.dart` 锁定以上语义。
 
 ## gRPC 架构（lib/grpc/，全部手写、无 protoc 依赖）
 

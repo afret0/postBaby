@@ -3681,6 +3681,495 @@ class TombstonesCompanion extends UpdateCompanion<Tombstone> {
   }
 }
 
+class $HistoryEntriesTable extends HistoryEntries
+    with TableInfo<$HistoryEntriesTable, HistoryEntry> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $HistoryEntriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _recordIdMeta = const VerificationMeta(
+    'recordId',
+  );
+  @override
+  late final GeneratedColumn<String> recordId = GeneratedColumn<String>(
+    'record_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _opMeta = const VerificationMeta('op');
+  @override
+  late final GeneratedColumn<String> op = GeneratedColumn<String>(
+    'op',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _jsonMeta = const VerificationMeta('json');
+  @override
+  late final GeneratedColumn<String> json = GeneratedColumn<String>(
+    'json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sizeMeta = const VerificationMeta('size');
+  @override
+  late final GeneratedColumn<int> size = GeneratedColumn<int>(
+    'size',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createAtMeta = const VerificationMeta(
+    'createAt',
+  );
+  @override
+  late final GeneratedColumn<int> createAt = GeneratedColumn<int>(
+    'create_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    kind,
+    recordId,
+    name,
+    op,
+    json,
+    size,
+    createAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'history_entries';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<HistoryEntry> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_kindMeta);
+    }
+    if (data.containsKey('record_id')) {
+      context.handle(
+        _recordIdMeta,
+        recordId.isAcceptableOrUnknown(data['record_id']!, _recordIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_recordIdMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    }
+    if (data.containsKey('op')) {
+      context.handle(_opMeta, op.isAcceptableOrUnknown(data['op']!, _opMeta));
+    } else if (isInserting) {
+      context.missing(_opMeta);
+    }
+    if (data.containsKey('json')) {
+      context.handle(
+        _jsonMeta,
+        json.isAcceptableOrUnknown(data['json']!, _jsonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_jsonMeta);
+    }
+    if (data.containsKey('size')) {
+      context.handle(
+        _sizeMeta,
+        size.isAcceptableOrUnknown(data['size']!, _sizeMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sizeMeta);
+    }
+    if (data.containsKey('create_at')) {
+      context.handle(
+        _createAtMeta,
+        createAt.isAcceptableOrUnknown(data['create_at']!, _createAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  HistoryEntry map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return HistoryEntry(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      recordId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}record_id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      op: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}op'],
+      )!,
+      json: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}json'],
+      )!,
+      size: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}size'],
+      )!,
+      createAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}create_at'],
+      )!,
+    );
+  }
+
+  @override
+  $HistoryEntriesTable createAlias(String alias) {
+    return $HistoryEntriesTable(attachedDatabase, alias);
+  }
+}
+
+class HistoryEntry extends DataClass implements Insertable<HistoryEntry> {
+  final String id;
+  final String kind;
+  final String recordId;
+  final String name;
+  final String op;
+  final String json;
+  final int size;
+  final int createAt;
+  const HistoryEntry({
+    required this.id,
+    required this.kind,
+    required this.recordId,
+    required this.name,
+    required this.op,
+    required this.json,
+    required this.size,
+    required this.createAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['kind'] = Variable<String>(kind);
+    map['record_id'] = Variable<String>(recordId);
+    map['name'] = Variable<String>(name);
+    map['op'] = Variable<String>(op);
+    map['json'] = Variable<String>(json);
+    map['size'] = Variable<int>(size);
+    map['create_at'] = Variable<int>(createAt);
+    return map;
+  }
+
+  HistoryEntriesCompanion toCompanion(bool nullToAbsent) {
+    return HistoryEntriesCompanion(
+      id: Value(id),
+      kind: Value(kind),
+      recordId: Value(recordId),
+      name: Value(name),
+      op: Value(op),
+      json: Value(json),
+      size: Value(size),
+      createAt: Value(createAt),
+    );
+  }
+
+  factory HistoryEntry.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return HistoryEntry(
+      id: serializer.fromJson<String>(json['id']),
+      kind: serializer.fromJson<String>(json['kind']),
+      recordId: serializer.fromJson<String>(json['recordId']),
+      name: serializer.fromJson<String>(json['name']),
+      op: serializer.fromJson<String>(json['op']),
+      json: serializer.fromJson<String>(json['json']),
+      size: serializer.fromJson<int>(json['size']),
+      createAt: serializer.fromJson<int>(json['createAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'kind': serializer.toJson<String>(kind),
+      'recordId': serializer.toJson<String>(recordId),
+      'name': serializer.toJson<String>(name),
+      'op': serializer.toJson<String>(op),
+      'json': serializer.toJson<String>(json),
+      'size': serializer.toJson<int>(size),
+      'createAt': serializer.toJson<int>(createAt),
+    };
+  }
+
+  HistoryEntry copyWith({
+    String? id,
+    String? kind,
+    String? recordId,
+    String? name,
+    String? op,
+    String? json,
+    int? size,
+    int? createAt,
+  }) => HistoryEntry(
+    id: id ?? this.id,
+    kind: kind ?? this.kind,
+    recordId: recordId ?? this.recordId,
+    name: name ?? this.name,
+    op: op ?? this.op,
+    json: json ?? this.json,
+    size: size ?? this.size,
+    createAt: createAt ?? this.createAt,
+  );
+  HistoryEntry copyWithCompanion(HistoryEntriesCompanion data) {
+    return HistoryEntry(
+      id: data.id.present ? data.id.value : this.id,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      recordId: data.recordId.present ? data.recordId.value : this.recordId,
+      name: data.name.present ? data.name.value : this.name,
+      op: data.op.present ? data.op.value : this.op,
+      json: data.json.present ? data.json.value : this.json,
+      size: data.size.present ? data.size.value : this.size,
+      createAt: data.createAt.present ? data.createAt.value : this.createAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('HistoryEntry(')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('recordId: $recordId, ')
+          ..write('name: $name, ')
+          ..write('op: $op, ')
+          ..write('json: $json, ')
+          ..write('size: $size, ')
+          ..write('createAt: $createAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(id, kind, recordId, name, op, json, size, createAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is HistoryEntry &&
+          other.id == this.id &&
+          other.kind == this.kind &&
+          other.recordId == this.recordId &&
+          other.name == this.name &&
+          other.op == this.op &&
+          other.json == this.json &&
+          other.size == this.size &&
+          other.createAt == this.createAt);
+}
+
+class HistoryEntriesCompanion extends UpdateCompanion<HistoryEntry> {
+  final Value<String> id;
+  final Value<String> kind;
+  final Value<String> recordId;
+  final Value<String> name;
+  final Value<String> op;
+  final Value<String> json;
+  final Value<int> size;
+  final Value<int> createAt;
+  final Value<int> rowid;
+  const HistoryEntriesCompanion({
+    this.id = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.recordId = const Value.absent(),
+    this.name = const Value.absent(),
+    this.op = const Value.absent(),
+    this.json = const Value.absent(),
+    this.size = const Value.absent(),
+    this.createAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  HistoryEntriesCompanion.insert({
+    required String id,
+    required String kind,
+    required String recordId,
+    this.name = const Value.absent(),
+    required String op,
+    required String json,
+    required int size,
+    required int createAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       kind = Value(kind),
+       recordId = Value(recordId),
+       op = Value(op),
+       json = Value(json),
+       size = Value(size),
+       createAt = Value(createAt);
+  static Insertable<HistoryEntry> custom({
+    Expression<String>? id,
+    Expression<String>? kind,
+    Expression<String>? recordId,
+    Expression<String>? name,
+    Expression<String>? op,
+    Expression<String>? json,
+    Expression<int>? size,
+    Expression<int>? createAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (kind != null) 'kind': kind,
+      if (recordId != null) 'record_id': recordId,
+      if (name != null) 'name': name,
+      if (op != null) 'op': op,
+      if (json != null) 'json': json,
+      if (size != null) 'size': size,
+      if (createAt != null) 'create_at': createAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  HistoryEntriesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? kind,
+    Value<String>? recordId,
+    Value<String>? name,
+    Value<String>? op,
+    Value<String>? json,
+    Value<int>? size,
+    Value<int>? createAt,
+    Value<int>? rowid,
+  }) {
+    return HistoryEntriesCompanion(
+      id: id ?? this.id,
+      kind: kind ?? this.kind,
+      recordId: recordId ?? this.recordId,
+      name: name ?? this.name,
+      op: op ?? this.op,
+      json: json ?? this.json,
+      size: size ?? this.size,
+      createAt: createAt ?? this.createAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (recordId.present) {
+      map['record_id'] = Variable<String>(recordId.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (op.present) {
+      map['op'] = Variable<String>(op.value);
+    }
+    if (json.present) {
+      map['json'] = Variable<String>(json.value);
+    }
+    if (size.present) {
+      map['size'] = Variable<int>(size.value);
+    }
+    if (createAt.present) {
+      map['create_at'] = Variable<int>(createAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('HistoryEntriesCompanion(')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('recordId: $recordId, ')
+          ..write('name: $name, ')
+          ..write('op: $op, ')
+          ..write('json: $json, ')
+          ..write('size: $size, ')
+          ..write('createAt: $createAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDb extends GeneratedDatabase {
   _$AppDb(QueryExecutor e) : super(e);
   $AppDbManager get managers => $AppDbManager(this);
@@ -3694,6 +4183,7 @@ abstract class _$AppDb extends GeneratedDatabase {
   late final $SyncStateTable syncState = $SyncStateTable(this);
   late final $SyncConflictsTable syncConflicts = $SyncConflictsTable(this);
   late final $TombstonesTable tombstones = $TombstonesTable(this);
+  late final $HistoryEntriesTable historyEntries = $HistoryEntriesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -3709,6 +4199,7 @@ abstract class _$AppDb extends GeneratedDatabase {
     syncState,
     syncConflicts,
     tombstones,
+    historyEntries,
   ];
 }
 
@@ -5772,6 +6263,272 @@ typedef $$TombstonesTableProcessedTableManager =
       Tombstone,
       PrefetchHooks Function()
     >;
+typedef $$HistoryEntriesTableCreateCompanionBuilder =
+    HistoryEntriesCompanion Function({
+      required String id,
+      required String kind,
+      required String recordId,
+      Value<String> name,
+      required String op,
+      required String json,
+      required int size,
+      required int createAt,
+      Value<int> rowid,
+    });
+typedef $$HistoryEntriesTableUpdateCompanionBuilder =
+    HistoryEntriesCompanion Function({
+      Value<String> id,
+      Value<String> kind,
+      Value<String> recordId,
+      Value<String> name,
+      Value<String> op,
+      Value<String> json,
+      Value<int> size,
+      Value<int> createAt,
+      Value<int> rowid,
+    });
+
+class $$HistoryEntriesTableFilterComposer
+    extends Composer<_$AppDb, $HistoryEntriesTable> {
+  $$HistoryEntriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get recordId => $composableBuilder(
+    column: $table.recordId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get op => $composableBuilder(
+    column: $table.op,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get json => $composableBuilder(
+    column: $table.json,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get size => $composableBuilder(
+    column: $table.size,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get createAt => $composableBuilder(
+    column: $table.createAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$HistoryEntriesTableOrderingComposer
+    extends Composer<_$AppDb, $HistoryEntriesTable> {
+  $$HistoryEntriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get recordId => $composableBuilder(
+    column: $table.recordId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get op => $composableBuilder(
+    column: $table.op,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get json => $composableBuilder(
+    column: $table.json,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get size => $composableBuilder(
+    column: $table.size,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createAt => $composableBuilder(
+    column: $table.createAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$HistoryEntriesTableAnnotationComposer
+    extends Composer<_$AppDb, $HistoryEntriesTable> {
+  $$HistoryEntriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get recordId =>
+      $composableBuilder(column: $table.recordId, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get op =>
+      $composableBuilder(column: $table.op, builder: (column) => column);
+
+  GeneratedColumn<String> get json =>
+      $composableBuilder(column: $table.json, builder: (column) => column);
+
+  GeneratedColumn<int> get size =>
+      $composableBuilder(column: $table.size, builder: (column) => column);
+
+  GeneratedColumn<int> get createAt =>
+      $composableBuilder(column: $table.createAt, builder: (column) => column);
+}
+
+class $$HistoryEntriesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDb,
+          $HistoryEntriesTable,
+          HistoryEntry,
+          $$HistoryEntriesTableFilterComposer,
+          $$HistoryEntriesTableOrderingComposer,
+          $$HistoryEntriesTableAnnotationComposer,
+          $$HistoryEntriesTableCreateCompanionBuilder,
+          $$HistoryEntriesTableUpdateCompanionBuilder,
+          (
+            HistoryEntry,
+            BaseReferences<_$AppDb, $HistoryEntriesTable, HistoryEntry>,
+          ),
+          HistoryEntry,
+          PrefetchHooks Function()
+        > {
+  $$HistoryEntriesTableTableManager(_$AppDb db, $HistoryEntriesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$HistoryEntriesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$HistoryEntriesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$HistoryEntriesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String> recordId = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<String> op = const Value.absent(),
+                Value<String> json = const Value.absent(),
+                Value<int> size = const Value.absent(),
+                Value<int> createAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => HistoryEntriesCompanion(
+                id: id,
+                kind: kind,
+                recordId: recordId,
+                name: name,
+                op: op,
+                json: json,
+                size: size,
+                createAt: createAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String kind,
+                required String recordId,
+                Value<String> name = const Value.absent(),
+                required String op,
+                required String json,
+                required int size,
+                required int createAt,
+                Value<int> rowid = const Value.absent(),
+              }) => HistoryEntriesCompanion.insert(
+                id: id,
+                kind: kind,
+                recordId: recordId,
+                name: name,
+                op: op,
+                json: json,
+                size: size,
+                createAt: createAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$HistoryEntriesTable, HistoryEntry>(table),
+                  BaseReferences<_$AppDb, $HistoryEntriesTable, HistoryEntry>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$HistoryEntriesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDb,
+      $HistoryEntriesTable,
+      HistoryEntry,
+      $$HistoryEntriesTableFilterComposer,
+      $$HistoryEntriesTableOrderingComposer,
+      $$HistoryEntriesTableAnnotationComposer,
+      $$HistoryEntriesTableCreateCompanionBuilder,
+      $$HistoryEntriesTableUpdateCompanionBuilder,
+      (
+        HistoryEntry,
+        BaseReferences<_$AppDb, $HistoryEntriesTable, HistoryEntry>,
+      ),
+      HistoryEntry,
+      PrefetchHooks Function()
+    >;
 
 class $AppDbManager {
   final _$AppDb _db;
@@ -5796,4 +6553,6 @@ class $AppDbManager {
       $$SyncConflictsTableTableManager(_db, _db.syncConflicts);
   $$TombstonesTableTableManager get tombstones =>
       $$TombstonesTableTableManager(_db, _db.tombstones);
+  $$HistoryEntriesTableTableManager get historyEntries =>
+      $$HistoryEntriesTableTableManager(_db, _db.historyEntries);
 }

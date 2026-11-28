@@ -64,6 +64,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     if (key.startsWith('sync')) {
       await sync.reloadConfig();
     }
+    if (key == AppDb.historyRetentionDaysKey ||
+        key == AppDb.historyMaxMbKey) {
+      await db.purgeHistory();
+    }
     if (mounted) {
       setState(() => _saving = false);
     }
@@ -283,6 +287,40 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                           hint: 'http://localhost:8090',
                           onSubmitted: (value) => _save(
                               AppDb.docsServerUrlKey, value.trim()),
+                        ),
+                        const SectionLabel('历史版本'),
+                        _fieldRow(
+                          label: '保留天数',
+                          controller: _controller(
+                              AppDb.historyRetentionDaysKey,
+                              '${AppDb.defaultHistoryRetentionDays}'),
+                          onSubmitted: (value) {
+                            final parsed = int.tryParse(value);
+                            if (parsed == null ||
+                                parsed < 1 ||
+                                parsed > AppDb.historyRetentionDaysMax) {
+                              state.showToast(
+                                  '保留天数需要是 1-${AppDb.historyRetentionDaysMax} 的整数');
+                              return;
+                            }
+                            _save(AppDb.historyRetentionDaysKey, '$parsed');
+                          },
+                        ),
+                        _fieldRow(
+                          label: '体积上限（MB）',
+                          controller: _controller(AppDb.historyMaxMbKey,
+                              '${AppDb.defaultHistoryMaxMb}'),
+                          onSubmitted: (value) {
+                            final parsed = int.tryParse(value);
+                            if (parsed == null ||
+                                parsed < 1 ||
+                                parsed > AppDb.historyMaxMbMax) {
+                              state.showToast(
+                                  '体积上限需要是 1-${AppDb.historyMaxMbMax} 的整数');
+                              return;
+                            }
+                            _save(AppDb.historyMaxMbKey, '$parsed');
+                          },
                         ),
                       ],
                     ),
