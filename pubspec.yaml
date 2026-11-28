@@ -36,6 +36,7 @@ flutter:
 
   assets:
     - pubspec.yaml
+    - assets/logo.png
 
   fonts:
     - family: MiSans

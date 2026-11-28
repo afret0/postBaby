@@ -24,13 +24,14 @@ class MethodBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = pbOf(context);
-    final color = MethodColors.of(method);
+    final brightness = Theme.of(context).brightness;
+    final color = MethodColors.of(method, brightness);
     return Text(
       compact ? short(method) : method.toUpperCase(),
       style: TextStyle(
         fontFamily: monoFamily,
         fontFamilyFallback: cjkMonoFallback,
-        fontSize: compact ? 10 : 12,
+        fontSize: compact ? textMicro : textMono,
         fontWeight: FontWeight.w700,
         color: readableOn(color, tokens.surface),
         letterSpacing: 0.2,
@@ -48,13 +49,16 @@ class StatusChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = pbOf(context);
+    final brightness = Theme.of(context).brightness;
     final base = status >= 500
         ? tokens.danger
-        : status >= 400
-            ? MethodColors.post
-            : status >= 300
-                ? MethodColors.put
-                : MethodColors.get;
+        : MethodColors.of(
+            status >= 400
+                ? 'POST'
+                : status >= 300
+                    ? 'PUT'
+                    : 'GET',
+            brightness);
     final color = readableOn(base, tokens.surface);
     return Container(
       padding: const EdgeInsets.symmetric(
@@ -68,12 +72,80 @@ class StatusChip extends StatelessWidget {
         style: TextStyle(
           fontFamily: monoFamily,
           fontFamilyFallback: cjkMonoFallback,
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
+          fontSize: textSmall,
+          fontWeight: FontWeight.w700,
           color: color,
         ),
       ),
     );
+  }
+}
+
+class MetaChip extends StatelessWidget {
+  const MetaChip(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = pbOf(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(
+          horizontal: spaceSm + 1, vertical: spaceXs),
+      decoration: BoxDecoration(
+        color: tokens.surfaceAlt,
+        borderRadius: BorderRadius.circular(radiusSm),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontFamily: monoFamily,
+          fontFamilyFallback: cjkMonoFallback,
+          fontSize: textCaption,
+          fontWeight: FontWeight.w600,
+          color: tokens.inkMuted,
+        ),
+      ),
+    );
+  }
+}
+
+class PbVarEditingController extends TextEditingController {
+  PbVarEditingController({super.text});
+
+  static final _varPattern = RegExp(r'\{\{[^{}]*\}\}');
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    if (withComposing && value.composing.isValid) {
+      return super.buildTextSpan(
+          context: context, style: style, withComposing: withComposing);
+    }
+    final tokens = pbOf(context);
+    final content = text;
+    if (!content.contains('{{')) {
+      return TextSpan(text: content, style: style);
+    }
+    final spans = <TextSpan>[];
+    var start = 0;
+    for (final match in _varPattern.allMatches(content)) {
+      if (match.start > start) {
+        spans.add(TextSpan(text: content.substring(start, match.start)));
+      }
+      spans.add(TextSpan(
+        text: match.group(0),
+        style: TextStyle(color: tokens.accentText),
+      ));
+      start = match.end;
+    }
+    if (start < content.length) {
+      spans.add(TextSpan(text: content.substring(start)));
+    }
+    return TextSpan(style: style, children: spans);
   }
 }
 
@@ -126,7 +198,7 @@ class SectionLabel extends StatelessWidget {
       child: Text(
         text.toUpperCase(),
         style: TextStyle(
-          fontSize: 10.5,
+          fontSize: textMicro,
           fontWeight: FontWeight.w600,
           letterSpacing: 1.1,
           color: tokens.inkFaint,

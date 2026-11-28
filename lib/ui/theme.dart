@@ -5,16 +5,21 @@ class PbTokens extends ThemeExtension<PbTokens> {
     required this.paper,
     required this.surface,
     required this.surfaceAlt,
+    required this.field,
     required this.ink,
     required this.inkMuted,
     required this.inkFaint,
     required this.hairline,
+    required this.strong,
     required this.accent,
     required this.accentText,
     required this.accentSoft,
     required this.onAccent,
     required this.danger,
     required this.navy,
+    required this.syntaxKey,
+    required this.syntaxString,
+    required this.syntaxNumber,
     required this.searchMark,
     required this.searchActive,
     required this.searchActiveInk,
@@ -25,16 +30,21 @@ class PbTokens extends ThemeExtension<PbTokens> {
   final Color paper;
   final Color surface;
   final Color surfaceAlt;
+  final Color field;
   final Color ink;
   final Color inkMuted;
   final Color inkFaint;
   final Color hairline;
+  final Color strong;
   final Color accent;
   final Color accentText;
   final Color accentSoft;
   final Color onAccent;
   final Color danger;
   final Color navy;
+  final Color syntaxKey;
+  final Color syntaxString;
+  final Color syntaxNumber;
   final Color searchMark;
   final Color searchActive;
   final Color searchActiveInk;
@@ -44,17 +54,22 @@ class PbTokens extends ThemeExtension<PbTokens> {
   static const light = PbTokens(
     paper: Color(0xFFF6F4F0),
     surface: Color(0xFFFDFCFA),
-    surfaceAlt: Color(0xFFF1EDE6),
+    surfaceAlt: Color(0xFFFBFAF7),
+    field: Color(0xFFF6F3EE),
     ink: Color(0xFF1C1917),
     inkMuted: Color(0xFF57534E),
-    inkFaint: Color(0xFF8A857E),
+    inkFaint: Color(0xFF6E6A63),
     hairline: Color(0xFFE7E2D9),
+    strong: Color(0xFFD9D2C4),
     accent: Color(0xFFFF6C37),
     accentText: Color(0xFFC2410C),
-    accentSoft: Color(0xFFFFEDE5),
+    accentSoft: Color(0xFFFFEFE7),
     onAccent: Color(0xFF1C1917),
     danger: Color(0xFFDC2626),
     navy: Color(0xFF292524),
+    syntaxKey: Color(0xFF1D4ED8),
+    syntaxString: Color(0xFF15803D),
+    syntaxNumber: Color(0xFFB45309),
     searchMark: Color(0xFFFDE68A),
     searchActive: Color(0xFFF59E0B),
     searchActiveInk: Color(0xFF1C1917),
@@ -62,18 +77,23 @@ class PbTokens extends ThemeExtension<PbTokens> {
 
   static const dark = PbTokens(
     paper: Color(0xFF111113),
-    surface: Color(0xFF1A1A1E),
-    surfaceAlt: Color(0xFF25252B),
+    surface: Color(0xFF17171A),
+    surfaceAlt: Color(0xFF1E1E23),
+    field: Color(0xFF1F1F25),
     ink: Color(0xFFD9D6CF),
     inkMuted: Color(0xFFABA8A2),
     inkFaint: Color(0xFF8F8C87),
-    hairline: Color(0xFF303036),
+    hairline: Color(0xFF26262C),
+    strong: Color(0xFF34343B),
     accent: Color(0xFFFF6C37),
     accentText: Color(0xFFFF9A6B),
-    accentSoft: Color(0xFF2E2118),
+    accentSoft: Color(0x1CFF6C37),
     onAccent: Color(0xFF1C1917),
     danger: Color(0xFFF87171),
     navy: Color(0xFF232327),
+    syntaxKey: Color(0xFF82B4E8),
+    syntaxString: Color(0xFF9ECE8A),
+    syntaxNumber: Color(0xFFE5C07B),
     searchMark: Color(0xFF6E5A1C),
     searchActive: Color(0xFFFFC53D),
     searchActiveInk: Color(0xFF1C1917),
@@ -84,16 +104,21 @@ class PbTokens extends ThemeExtension<PbTokens> {
     Color? paper,
     Color? surface,
     Color? surfaceAlt,
+    Color? field,
     Color? ink,
     Color? inkMuted,
     Color? inkFaint,
     Color? hairline,
+    Color? strong,
     Color? accent,
     Color? accentText,
     Color? accentSoft,
     Color? onAccent,
     Color? danger,
     Color? navy,
+    Color? syntaxKey,
+    Color? syntaxString,
+    Color? syntaxNumber,
     Color? searchMark,
     Color? searchActive,
     Color? searchActiveInk,
@@ -104,16 +129,21 @@ class PbTokens extends ThemeExtension<PbTokens> {
         paper: paper ?? this.paper,
         surface: surface ?? this.surface,
         surfaceAlt: surfaceAlt ?? this.surfaceAlt,
+        field: field ?? this.field,
         ink: ink ?? this.ink,
         inkMuted: inkMuted ?? this.inkMuted,
         inkFaint: inkFaint ?? this.inkFaint,
         hairline: hairline ?? this.hairline,
+        strong: strong ?? this.strong,
         accent: accent ?? this.accent,
         accentText: accentText ?? this.accentText,
         accentSoft: accentSoft ?? this.accentSoft,
         onAccent: onAccent ?? this.onAccent,
         danger: danger ?? this.danger,
         navy: navy ?? this.navy,
+        syntaxKey: syntaxKey ?? this.syntaxKey,
+        syntaxString: syntaxString ?? this.syntaxString,
+        syntaxNumber: syntaxNumber ?? this.syntaxNumber,
         searchMark: searchMark ?? this.searchMark,
         searchActive: searchActive ?? this.searchActive,
         searchActiveInk: searchActiveInk ?? this.searchActiveInk,
@@ -130,16 +160,21 @@ class PbTokens extends ThemeExtension<PbTokens> {
       paper: Color.lerp(paper, other.paper, t)!,
       surface: Color.lerp(surface, other.surface, t)!,
       surfaceAlt: Color.lerp(surfaceAlt, other.surfaceAlt, t)!,
+      field: Color.lerp(field, other.field, t)!,
       ink: Color.lerp(ink, other.ink, t)!,
       inkMuted: Color.lerp(inkMuted, other.inkMuted, t)!,
       inkFaint: Color.lerp(inkFaint, other.inkFaint, t)!,
       hairline: Color.lerp(hairline, other.hairline, t)!,
+      strong: Color.lerp(strong, other.strong, t)!,
       accent: Color.lerp(accent, other.accent, t)!,
       accentText: Color.lerp(accentText, other.accentText, t)!,
       accentSoft: Color.lerp(accentSoft, other.accentSoft, t)!,
       onAccent: Color.lerp(onAccent, other.onAccent, t)!,
       danger: Color.lerp(danger, other.danger, t)!,
       navy: Color.lerp(navy, other.navy, t)!,
+      syntaxKey: Color.lerp(syntaxKey, other.syntaxKey, t)!,
+      syntaxString: Color.lerp(syntaxString, other.syntaxString, t)!,
+      syntaxNumber: Color.lerp(syntaxNumber, other.syntaxNumber, t)!,
       searchMark: Color.lerp(searchMark, other.searchMark, t)!,
       searchActive: Color.lerp(searchActive, other.searchActive, t)!,
       searchActiveInk: Color.lerp(searchActiveInk, other.searchActiveInk, t)!,
@@ -215,43 +250,48 @@ const radiusSm = 8.0;
 const radiusMd = 12.0;
 const radiusLg = 16.0;
 
+const textMicro = 10.5;
+const textCaption = 11.0;
+const textSmall = 12.0;
+const textBody = 13.0;
+const textTitle = 14.0;
+const textName = 15.0;
+const textMono = 12.5;
+const monoLineHeight = 1.75;
+
 class MethodColors {
   const MethodColors._();
 
-  static const get = Color(0xFF22C55E);
-  static const post = Color(0xFFF59E0B);
-  static const put = Color(0xFF3B82F6);
-  static const patch = Color(0xFFA78BFA);
-  static const delete = Color(0xFFEF4444);
-  static const head = Color(0xFF14B8A6);
-  static const options = Color(0xFF94A3B8);
-  static const grpc = Color(0xFFFF6C37);
+  static const _dark = {
+    'GET': Color(0xFF4ADE80),
+    'POST': Color(0xFFFBBF24),
+    'PUT': Color(0xFF60A5FA),
+    'PATCH': Color(0xFFC4B5FD),
+    'DELETE': Color(0xFFF87171),
+    'HEAD': Color(0xFF2DD4BF),
+    'OPTIONS': Color(0xFF94A3B8),
+    'GRPC': Color(0xFFFF9A6B),
+  };
 
-  static Color of(String method) {
-    switch (method.toUpperCase()) {
-      case 'GET':
-        return get;
-      case 'POST':
-        return post;
-      case 'PUT':
-        return put;
-      case 'PATCH':
-        return patch;
-      case 'DELETE':
-        return delete;
-      case 'HEAD':
-        return head;
-      case 'OPTIONS':
-        return options;
-      case 'GRPC':
-        return grpc;
-      default:
-        return options;
-    }
+  static const _light = {
+    'GET': Color(0xFF15803D),
+    'POST': Color(0xFFB45309),
+    'PUT': Color(0xFF1D4ED8),
+    'PATCH': Color(0xFF7C3AED),
+    'DELETE': Color(0xFFB91C1C),
+    'HEAD': Color(0xFF0F766E),
+    'OPTIONS': Color(0xFF475569),
+    'GRPC': Color(0xFFC2410C),
+  };
+
+  static Color of(String method, Brightness brightness) {
+    final palette = brightness == Brightness.light ? _light : _dark;
+    return palette[method.toUpperCase()] ??
+        palette['OPTIONS']!;
   }
 
-  static Color inkOn(String method, Color background) =>
-      readableOn(of(method), background);
+  static Color inkOn(String method, Color background, Brightness brightness) =>
+      readableOn(of(method, brightness), background);
 }
 
 final Map<String, ThemeData> _themeCache = <String, ThemeData>{};
@@ -284,10 +324,10 @@ ThemeData buildPbTheme(
             ?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -0.2),
         titleMedium:
             base.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-        bodyMedium:
-            base.textTheme.bodyMedium?.copyWith(fontSize: 14, height: 1.6),
+        bodyMedium: base.textTheme.bodyMedium
+            ?.copyWith(fontSize: textBody, height: 1.6),
         bodySmall: base.textTheme.bodySmall
-            ?.copyWith(fontSize: 13, color: tokens.inkMuted, height: 1.5),
+            ?.copyWith(fontSize: textSmall, color: tokens.inkMuted, height: 1.5),
         labelSmall: base.textTheme.labelSmall
             ?.copyWith(color: tokens.inkFaint, letterSpacing: 0.3),
       )
@@ -310,6 +350,21 @@ ThemeData buildPbTheme(
         .withValues(alpha: 0.06),
     dividerTheme:
         DividerThemeData(color: tokens.hairline, thickness: 1, space: 1),
+    tabBarTheme: TabBarThemeData(
+      labelColor: tokens.accentText,
+      unselectedLabelColor: tokens.inkMuted,
+      indicatorColor: tokens.accent,
+      indicatorSize: TabBarIndicatorSize.label,
+      dividerColor: tokens.hairline,
+      dividerHeight: 1,
+      labelStyle: const TextStyle(
+          fontSize: textMono, fontWeight: FontWeight.w600),
+      unselectedLabelStyle: const TextStyle(
+          fontSize: textMono, fontWeight: FontWeight.w600),
+      overlayColor: WidgetStatePropertyAll(
+          (brightness == Brightness.dark ? Colors.white : Colors.black)
+              .withValues(alpha: 0.04)),
+    ),
     tooltipTheme: TooltipThemeData(
       decoration: BoxDecoration(
         color: tokens.navy,
@@ -320,7 +375,7 @@ ThemeData buildPbTheme(
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: tokens.surface,
+      fillColor: tokens.field,
       hintStyle: TextStyle(color: tokens.inkFaint),
       contentPadding:
           const EdgeInsets.symmetric(horizontal: spaceMd, vertical: 12),

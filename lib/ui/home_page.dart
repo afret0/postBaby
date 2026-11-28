@@ -65,7 +65,6 @@ class _HomePageState extends State<HomePage> {
           return Column(
             children: [
               _topBar(tokens),
-              const HairlineDivider(),
               Expanded(
                 child: narrow ? _narrowBody(tokens) : _wideBody(tokens),
               ),
@@ -139,7 +138,12 @@ class _HomePageState extends State<HomePage> {
         behavior: HitTestBehavior.translucent,
         onHorizontalDragUpdate: (details) => onDrag(details.delta.dx),
         onHorizontalDragEnd: (_) => onEnd(),
-        child: Container(width: 5, color: tokens.hairline),
+        child: SizedBox(
+          width: spaceSm,
+          child: Center(
+            child: Container(width: 1, color: tokens.hairline),
+          ),
+        ),
       ),
     );
   }
@@ -159,40 +163,54 @@ class _HomePageState extends State<HomePage> {
           horizontal: spaceMd, vertical: spaceSm),
       child: Row(
         children: [
-          Icon(Icons.rocket_launch_outlined,
-              size: 18, color: tokens.accent),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: Image.asset('assets/logo.png',
+                width: 24, height: 24, filterQuality: FilterQuality.none),
+          ),
           const SizedBox(width: spaceSm),
           Text(
             'postBaby',
             style: TextStyle(
-              fontSize: 14,
+              fontSize: textTitle,
               fontWeight: FontWeight.w700,
+              letterSpacing: 0.2,
               color: tokens.ink,
             ),
           ),
-          const SizedBox(width: spaceLg),
+          const SizedBox(width: spaceMd),
           _workspaceSwitcher(tokens),
           const Spacer(),
           InkWell(
             onTap: () => showEnvManager(context, state),
             borderRadius: BorderRadius.circular(radiusSm),
             child: Container(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: spaceSm, vertical: spaceXs + 2),
+              height: 32,
+              padding:
+                  const EdgeInsets.symmetric(horizontal: spaceSm + 2),
               decoration: BoxDecoration(
+                color: tokens.surface,
                 border: Border.all(color: tokens.hairline),
                 borderRadius: BorderRadius.circular(radiusSm),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.data_object,
-                      size: 14, color: tokens.inkMuted),
-                  const SizedBox(width: spaceXs),
+                  Text(
+                    '{}',
+                    style: TextStyle(
+                      fontFamily: monoFamily,
+                      fontFamilyFallback: cjkMonoFallback,
+                      fontSize: textCaption,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.accentText,
+                    ),
+                  ),
+                  const SizedBox(width: spaceSm - 1),
                   Text(
                     envName,
                     style: TextStyle(
-                        fontSize: 12, color: tokens.inkMuted),
+                        fontSize: textSmall, color: tokens.inkMuted),
                   ),
                   Icon(Icons.arrow_drop_down,
                       size: 16, color: tokens.inkFaint),
@@ -308,9 +326,14 @@ class _HomePageState extends State<HomePage> {
           ),
         ],
       ],
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-            horizontal: spaceXs, vertical: spaceXs + 2),
+      child: Container(
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: spaceSm + 2),
+        decoration: BoxDecoration(
+          color: tokens.surface,
+          border: Border.all(color: tokens.hairline),
+          borderRadius: BorderRadius.circular(radiusSm),
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -320,7 +343,7 @@ class _HomePageState extends State<HomePage> {
                 currentName ?? '工作空间',
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 13,
+                  fontSize: textBody,
                   color:
                       currentName == null ? tokens.inkMuted : tokens.ink,
                 ),
@@ -335,7 +358,7 @@ class _HomePageState extends State<HomePage> {
 
   Widget _requestList(PbTokens tokens) {
     return Container(
-      color: tokens.surface,
+      color: tokens.paper,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -346,8 +369,9 @@ class _HomePageState extends State<HomePage> {
               children: [
                 Text('集合',
                     style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: textSmall,
                         fontWeight: FontWeight.w600,
+                        letterSpacing: 0.4,
                         color: tokens.inkMuted)),
                 const Spacer(),
                 PbIconButton(
@@ -369,16 +393,16 @@ class _HomePageState extends State<HomePage> {
               ],
             ),
           ),
-          const HairlineDivider(),
           Expanded(
             child: state.collections.isEmpty
                 ? Center(
                     child: Text('还没有集合',
                         style: TextStyle(
-                            color: tokens.inkFaint, fontSize: 13)),
+                            color: tokens.inkFaint, fontSize: textBody)),
                   )
                 : ListView(
-                    padding: const EdgeInsets.only(bottom: spaceMd),
+                    padding:
+                        const EdgeInsets.fromLTRB(spaceSm, spaceXs, spaceSm, spaceMd),
                     children: [
                       for (final collection in state.collections)
                         _collectionSection(collection, tokens),
@@ -398,21 +422,30 @@ class _HomePageState extends State<HomePage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(spaceMd, spaceSm, spaceXs, 0),
+          padding: const EdgeInsets.fromLTRB(spaceSm, spaceSm, spaceXs, spaceXs),
           child: Row(
             children: [
               Icon(Icons.folder_outlined,
-                  size: 14, color: tokens.inkFaint),
-              const SizedBox(width: spaceXs),
+                  size: 15, color: tokens.inkFaint),
+              const SizedBox(width: spaceSm - 1),
               Expanded(
                 child: Text(
                   collection.name,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: textBody,
                     fontWeight: FontWeight.w600,
                     color: tokens.inkMuted,
                   ),
+                ),
+              ),
+              Text(
+                '${items.length}',
+                style: TextStyle(
+                  fontFamily: monoFamily,
+                  fontFamilyFallback: cjkMonoFallback,
+                  fontSize: textCaption,
+                  color: tokens.inkFaint,
                 ),
               ),
               PbIconButton(
@@ -486,24 +519,24 @@ class _HomePageState extends State<HomePage> {
 
   Widget _requestItem(Request request, PbTokens tokens) {
     final selected = request.id == state.requestId;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(spaceSm, 0, spaceSm, 2),
+    final row = Padding(
+      padding: const EdgeInsets.only(left: spaceSm + 2, bottom: 2),
       child: Material(
         color: selected ? tokens.accentSoft : Colors.transparent,
-        borderRadius: BorderRadius.circular(radiusSm),
+        borderRadius: BorderRadius.circular(radiusSm + 1),
         child: InkWell(
           onTap: () {
             state.selectRequest(request.id);
             setState(() => _narrowDetail = true);
           },
-          borderRadius: BorderRadius.circular(radiusSm),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-                horizontal: spaceSm, vertical: spaceSm - 1),
+          borderRadius: BorderRadius.circular(radiusSm + 1),
+          child: Container(
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: spaceSm + 2),
             child: Row(
               children: [
                 SizedBox(
-                  width: 42,
+                  width: 40,
                   child: MethodBadge(request.method, compact: true),
                 ),
                 Expanded(
@@ -511,7 +544,7 @@ class _HomePageState extends State<HomePage> {
                     request.name,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: textBody,
                       fontWeight: selected
                           ? FontWeight.w600
                           : FontWeight.w400,
@@ -526,40 +559,85 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
     );
+    if (!selected) {
+      return row;
+    }
+    return Stack(
+      children: [
+        row,
+        Positioned(
+          left: spaceSm + 2,
+          top: 7,
+          bottom: 9,
+          child: IgnorePointer(
+            child: Container(
+              width: 3,
+              decoration: BoxDecoration(
+                color: tokens.accent,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _detail(PbTokens tokens) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final editorHeight =
-            (constraints.maxHeight * _editorRatio).clamp(160.0, constraints.maxHeight - 120.0);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              height: editorHeight,
-              child: RequestEditor(state: state),
-            ),
-            GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onVerticalDragUpdate: (details) {
-                setState(() {
-                  _editorRatio = ((_editorRatio *
-                                  constraints.maxHeight +
-                              details.delta.dy) /
-                          constraints.maxHeight)
-                      .clamp(0.25, 0.8);
-                });
-              },
-              child: MouseRegion(
-                cursor: SystemMouseCursors.resizeRow,
-                child: Container(height: 5, color: tokens.hairline),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(spaceXs, spaceXs, spaceMd, spaceMd),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          const gap = 12.0;
+          final available = constraints.maxHeight - gap;
+          final editorHeight =
+              (available * _editorRatio).clamp(160.0, available - 120.0);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: editorHeight,
+                child: _panelCard(RequestEditor(state: state), tokens),
               ),
-            ),
-            Expanded(child: ResponseViewer(state: state)),
-          ],
-        );
-      },
+              GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onVerticalDragUpdate: (details) {
+                  setState(() {
+                    _editorRatio = ((_editorRatio * available +
+                                details.delta.dy) /
+                            available)
+                        .clamp(0.25, 0.8);
+                  });
+                },
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.resizeRow,
+                  child: SizedBox(
+                    height: gap,
+                    child: Center(
+                      child: Container(height: 1, color: tokens.hairline),
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: _panelCard(ResponseViewer(state: state), tokens),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _panelCard(Widget child, PbTokens tokens) {
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        border: Border.all(color: tokens.hairline),
+        borderRadius: BorderRadius.circular(radiusMd),
+      ),
+      child: child,
     );
   }
 
@@ -572,7 +650,7 @@ class _HomePageState extends State<HomePage> {
       child: Text(
         state.toast!,
         style: TextStyle(
-          fontSize: 12.5,
+          fontSize: textMono,
           color: readableOn(const Color(0xFFFFFFFF), tokens.navy),
         ),
       ),

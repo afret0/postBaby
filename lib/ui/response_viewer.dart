@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../grpc/grpc_runner.dart';
 import '../http/request_runner.dart';
 import '../state/app_state.dart';
+import 'json_highlight.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -51,7 +52,7 @@ class _ResponseViewerState extends State<ResponseViewer>
             ),
             const SizedBox(height: spaceMd),
             Text('请求发送中…',
-                style: TextStyle(color: tokens.inkMuted, fontSize: 13)),
+                style: TextStyle(color: tokens.inkMuted, fontSize: textBody)),
           ],
         ),
       );
@@ -62,7 +63,7 @@ class _ResponseViewerState extends State<ResponseViewer>
         return Center(
           child: Text(
             '发送请求后在这里查看响应',
-            style: TextStyle(color: tokens.inkFaint, fontSize: 13),
+            style: TextStyle(color: tokens.inkFaint, fontSize: textBody),
           ),
         );
       }
@@ -73,7 +74,7 @@ class _ResponseViewerState extends State<ResponseViewer>
       return Center(
         child: Text(
           '发送请求后在这里查看响应',
-          style: TextStyle(color: tokens.inkFaint, fontSize: 13),
+          style: TextStyle(color: tokens.inkFaint, fontSize: textBody),
         ),
       );
     }
@@ -84,50 +85,28 @@ class _ResponseViewerState extends State<ResponseViewer>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _metaRow(result, tokens),
-        const HairlineDivider(),
-        Container(
-          color: tokens.surface,
-          child: Row(
-            children: [
-              Expanded(
-                child: TabBar(
-                  controller: _tabs,
-                  isScrollable: true,
-                  tabAlignment: TabAlignment.start,
-                  labelColor: tokens.accentText,
-                  unselectedLabelColor: tokens.inkMuted,
-                  indicatorColor: tokens.accent,
-                  indicatorSize: TabBarIndicatorSize.label,
-                  dividerColor: tokens.hairline,
-                  labelStyle: const TextStyle(
-                      fontSize: 12.5, fontWeight: FontWeight.w600),
-                  tabs: [
-                    const Tab(text: 'Body'),
-                    Tab(text: 'Headers (${result.headers.length})'),
-                    const Tab(text: '实际请求'),
-                  ],
-                ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: TabBar(
+                controller: _tabs,
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
+                tabs: [
+                  const Tab(text: 'Body'),
+                  Tab(text: 'Headers (${result.headers.length})'),
+                  const Tab(text: '实际请求'),
+                ],
               ),
-              if (result.prettyBody != null)
-                Padding(
-                  padding: const EdgeInsets.only(right: spaceSm),
-                  child: ChoiceChip(
-                    label:
-                        const Text('Pretty', style: TextStyle(fontSize: 11)),
-                    selected: _pretty,
-                    showCheckmark: false,
-                    selectedColor: tokens.accentSoft,
-                    labelStyle: TextStyle(
-                        color: _pretty
-                            ? tokens.accentText
-                            : tokens.inkMuted),
-                    side: BorderSide(color: tokens.hairline),
-                    backgroundColor: tokens.surface,
-                    onSelected: (_) => setState(() => _pretty = true),
-                  ),
-                ),
-            ],
-          ),
+            ),
+            if (result.prettyBody != null)
+              Padding(
+                padding: const EdgeInsets.only(
+                    right: spaceMd, bottom: spaceSm + 1),
+                child: _prettyToggle(tokens),
+              ),
+          ],
         ),
         Expanded(
           child: TabBarView(
@@ -143,20 +122,62 @@ class _ResponseViewerState extends State<ResponseViewer>
     );
   }
 
+  Widget _prettyToggle(PbTokens tokens) {
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: tokens.surfaceAlt,
+        borderRadius: BorderRadius.circular(radiusSm),
+        border: Border.all(color: tokens.hairline),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final entry in const [(true, 'Pretty'), (false, 'Raw')])
+            GestureDetector(
+              onTap: () => setState(() => _pretty = entry.$1),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: spaceSm + 2, vertical: spaceXs),
+                decoration: BoxDecoration(
+                  color: _pretty == entry.$1
+                      ? tokens.surface
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(radiusSm - 2),
+                  border: _pretty == entry.$1
+                      ? Border.all(color: tokens.hairline)
+                      : null,
+                ),
+                child: Text(
+                  entry.$2,
+                  style: TextStyle(
+                    fontSize: textCaption,
+                    fontWeight: FontWeight.w600,
+                    color: _pretty == entry.$1
+                        ? tokens.ink
+                        : tokens.inkMuted,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _metaRow(HttpResult result, PbTokens tokens) {
     return Padding(
-      padding: const EdgeInsets.symmetric(
-          horizontal: spaceMd, vertical: spaceSm),
+      padding: const EdgeInsets.fromLTRB(spaceMd, spaceSm, spaceSm, spaceSm),
       child: Row(
         children: [
           StatusChip(status: result.status, statusText: result.statusText),
-          const SizedBox(width: spaceMd),
-          _metaStat('${result.elapsedMs} ms', tokens),
-          const SizedBox(width: spaceMd),
-          _metaStat(_sizeLabel(result.sizeBytes), tokens),
+          const SizedBox(width: spaceSm),
+          MetaChip('${result.elapsedMs} ms'),
+          const SizedBox(width: spaceSm - 2),
+          MetaChip(_sizeLabel(result.sizeBytes)),
           if (result.redirects > 0) ...[
-            const SizedBox(width: spaceMd),
-            _metaStat('${result.redirects} 次重定向', tokens),
+            const SizedBox(width: spaceSm - 2),
+            MetaChip('${result.redirects} 次重定向'),
           ],
           const Spacer(),
           PbIconButton(
@@ -175,16 +196,6 @@ class _ResponseViewerState extends State<ResponseViewer>
     );
   }
 
-  Widget _metaStat(String text, PbTokens tokens) => Text(
-        text,
-        style: TextStyle(
-          fontFamily: monoFamily,
-          fontFamilyFallback: cjkMonoFallback,
-          fontSize: 12,
-          color: tokens.inkMuted,
-        ),
-      );
-
   static String _sizeLabel(int bytes) {
     if (bytes < 1024) {
       return '$bytes B';
@@ -197,56 +208,128 @@ class _ResponseViewerState extends State<ResponseViewer>
 
   Widget _errorPane(String error, int elapsedMs) {
     final tokens = pbOf(context);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(spaceLg),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.error_outline, color: tokens.danger, size: 32),
-            const SizedBox(height: spaceMd),
-            SelectableText(
-              error,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontFamily: monoFamily,
-                fontFamilyFallback: cjkMonoFallback,
-                fontSize: 13,
-                color: tokens.danger,
+    return Padding(
+      padding: const EdgeInsets.all(spaceMd),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.error_outline, color: tokens.danger, size: 18),
+              const SizedBox(width: spaceSm),
+              Text('请求失败',
+                  style: TextStyle(
+                      fontSize: textBody,
+                      fontWeight: FontWeight.w600,
+                      color: tokens.danger)),
+              const Spacer(),
+              MetaChip('$elapsedMs ms'),
+            ],
+          ),
+          const SizedBox(height: spaceSm),
+          Expanded(
+            child: SingleChildScrollView(
+              child: SelectableText(
+                error,
+                style: TextStyle(
+                  fontFamily: monoFamily,
+                  fontFamilyFallback: cjkMonoFallback,
+                  fontSize: textMono,
+                  height: monoLineHeight,
+                  color: tokens.danger,
+                ),
               ),
             ),
-            const SizedBox(height: spaceSm),
-            Text('$elapsedMs ms',
-                style: TextStyle(color: tokens.inkFaint, fontSize: 12)),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _bodyPane(HttpResult result) {
-    final tokens = pbOf(context);
     final pretty = result.prettyBody;
-    final text = _pretty && pretty != null ? pretty : result.bodyText;
+    final usePretty = _pretty && pretty != null;
+    final text = usePretty ? pretty : result.bodyText;
     if (text.isEmpty) {
       return Center(
         child: Text('响应体为空',
-            style: TextStyle(color: tokens.inkFaint, fontSize: 13)),
+            style: TextStyle(color: pbOf(context).inkFaint, fontSize: textBody)),
       );
     }
-    return SelectionArea(
+    return _codePane(text, highlight: usePretty);
+  }
+
+  Widget _codePane(String text,
+      {bool highlight = false, Widget? header}) {
+    final tokens = pbOf(context);
+    final lines = text.split('\n');
+    return Scrollbar(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(spaceMd),
-        child: SizedBox(
-          width: double.infinity,
-          child: Text(
-            text,
-            style: TextStyle(
-              fontFamily: monoFamily,
-              fontFamilyFallback: cjkMonoFallback,
-              fontSize: 12.5,
-              height: 1.55,
-              color: tokens.ink,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SelectionArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(0, spaceSm, spaceMd, spaceMd),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (header != null)
+                    Padding(
+                      padding: const EdgeInsets.only(
+                          left: spaceLg, bottom: spaceSm),
+                      child: header,
+                    ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SelectionContainer.disabled(
+                        child: SizedBox(
+                          width: 46,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              for (var i = 0; i < lines.length; i++)
+                                Text(
+                                  '${i + 1}',
+                                  style: TextStyle(
+                                    fontFamily: monoFamily,
+                                    fontFamilyFallback: cjkMonoFallback,
+                                    fontSize: textMono,
+                                    height: monoLineHeight,
+                                    color: tokens.inkFaint
+                                        .withValues(alpha: 0.6),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: spaceMd),
+                      highlight
+                          ? Text.rich(
+                              TextSpan(children: highlightJsonSpans(text, tokens)),
+                              style: TextStyle(
+                                fontFamily: monoFamily,
+                                fontFamilyFallback: cjkMonoFallback,
+                                fontSize: textMono,
+                                height: monoLineHeight,
+                                color: tokens.ink,
+                              ),
+                            )
+                          : Text(
+                              text,
+                              style: TextStyle(
+                                fontFamily: monoFamily,
+                                fontFamilyFallback: cjkMonoFallback,
+                                fontSize: textMono,
+                                height: monoLineHeight,
+                                color: tokens.ink,
+                              ),
+                            ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -256,22 +339,24 @@ class _ResponseViewerState extends State<ResponseViewer>
 
   Widget _grpcPane(GrpcResult grpc, PbTokens tokens) {
     final ok = grpc.ok;
-    final chipColor = ok ? const Color(0xFF16A34A) : tokens.danger;
+    final chipColor = ok
+        ? MethodColors.inkOn(
+            'GET', tokens.surface, Theme.of(context).brightness)
+        : tokens.danger;
     final bodyText = grpc.error ?? grpc.messagesText;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(
-              horizontal: spaceMd, vertical: spaceSm),
+          padding: const EdgeInsets.fromLTRB(spaceMd, spaceSm, spaceSm, spaceSm),
           child: Row(
             children: [
               Container(
                 padding: const EdgeInsets.symmetric(
-                    horizontal: spaceSm, vertical: 3),
+                    horizontal: spaceSm + 1, vertical: spaceXs),
                 decoration: BoxDecoration(
                   color: chipColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(radiusSm),
+                  borderRadius: BorderRadius.circular(radiusSm - 1),
                 ),
                 child: Text(
                   ok
@@ -282,16 +367,16 @@ class _ResponseViewerState extends State<ResponseViewer>
                   style: TextStyle(
                     fontFamily: monoFamily,
                     fontFamilyFallback: cjkMonoFallback,
-                    fontSize: 12,
+                    fontSize: textCaption,
                     fontWeight: FontWeight.w700,
                     color: chipColor,
                   ),
                 ),
               ),
-              const SizedBox(width: spaceMd),
-              _metaStat('${grpc.elapsedMs} ms', tokens),
-              const SizedBox(width: spaceMd),
-              _metaStat('${grpc.messages.length} 条消息', tokens),
+              const SizedBox(width: spaceSm),
+              MetaChip('${grpc.elapsedMs} ms'),
+              const SizedBox(width: spaceSm - 2),
+              MetaChip('${grpc.messages.length} 条消息'),
               const Spacer(),
               PbIconButton(
                 icon: Icons.copy_outlined,
@@ -306,26 +391,15 @@ class _ResponseViewerState extends State<ResponseViewer>
             ],
           ),
         ),
-        const HairlineDivider(),
-        Container(
-          color: tokens.surface,
-          child: TabBar(
-            controller: _tabs,
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            labelColor: tokens.accentText,
-            unselectedLabelColor: tokens.inkMuted,
-            indicatorColor: tokens.accent,
-            indicatorSize: TabBarIndicatorSize.label,
-            dividerColor: tokens.hairline,
-            labelStyle: const TextStyle(
-                fontSize: 12.5, fontWeight: FontWeight.w600),
-            tabs: [
-              const Tab(text: 'Messages'),
-              Tab(text: 'Headers (${grpc.headers.length})'),
-              Tab(text: 'Trailers (${grpc.trailers.length})'),
-            ],
-          ),
+        TabBar(
+          controller: _tabs,
+          isScrollable: true,
+          tabAlignment: TabAlignment.start,
+          tabs: [
+            const Tab(text: 'Messages'),
+            Tab(text: 'Headers (${grpc.headers.length})'),
+            Tab(text: 'Trailers (${grpc.trailers.length})'),
+          ],
         ),
         Expanded(
           child: TabBarView(
@@ -348,46 +422,24 @@ class _ResponseViewerState extends State<ResponseViewer>
     if (text.isEmpty && details.isEmpty) {
       return Center(
         child: Text('响应为空',
-            style: TextStyle(color: tokens.inkFaint, fontSize: 13)),
+            style: TextStyle(color: tokens.inkFaint, fontSize: textBody)),
       );
     }
-    return SelectionArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(spaceMd),
-        child: SizedBox(
-          width: double.infinity,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (details.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: spaceSm),
-                  child: Text(
-                    details,
-                    style: TextStyle(
-                      fontFamily: monoFamily,
-                      fontFamilyFallback: cjkMonoFallback,
-                      fontSize: 12.5,
-                      height: 1.55,
-                      color: tokens.danger,
-                    ),
-                  ),
-                ),
-              if (text.isNotEmpty)
-                Text(
-                  text,
-                  style: TextStyle(
-                    fontFamily: monoFamily,
-                    fontFamilyFallback: cjkMonoFallback,
-                    fontSize: 12.5,
-                    height: 1.55,
-                    color: tokens.ink,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
+    return _codePane(
+      text.isEmpty ? details : text,
+      highlight: text.isNotEmpty,
+      header: details.isNotEmpty && text.isNotEmpty
+          ? Text(
+              details,
+              style: TextStyle(
+                fontFamily: monoFamily,
+                fontFamilyFallback: cjkMonoFallback,
+                fontSize: textMono,
+                height: monoLineHeight,
+                color: tokens.danger,
+              ),
+            )
+          : null,
     );
   }
 
@@ -397,46 +449,52 @@ class _ResponseViewerState extends State<ResponseViewer>
     if (headers.isEmpty) {
       return Center(
         child: Text(emptyText,
-            style: TextStyle(color: tokens.inkFaint, fontSize: 13)),
+            style: TextStyle(color: tokens.inkFaint, fontSize: textBody)),
       );
     }
     return SelectionArea(
-      child: ListView.separated(
-        padding: const EdgeInsets.all(spaceMd),
-        itemCount: headers.length,
-        separatorBuilder: (_, _) => const SizedBox(height: spaceSm),
-        itemBuilder: (context, index) {
-          final header = headers[index];
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 220,
-                child: Text(
-                  header.key,
-                  style: TextStyle(
-                    fontFamily: monoFamily,
-                    fontFamilyFallback: cjkMonoFallback,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: tokens.inkMuted,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(spaceMd, spaceXs, spaceMd, spaceMd),
+        children: [
+          for (final (index, header) in headers.indexed)
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: spaceSm),
+              decoration: index == 0
+                  ? null
+                  : BoxDecoration(
+                      border:
+                          Border(top: BorderSide(color: tokens.hairline))),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 220,
+                    child: Text(
+                      header.key,
+                      style: TextStyle(
+                        fontFamily: monoFamily,
+                        fontFamilyFallback: cjkMonoFallback,
+                        fontSize: textSmall,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.inkMuted,
+                      ),
+                    ),
                   ),
-                ),
-              ),
-              Expanded(
-                child: Text(
-                  header.value,
-                  style: TextStyle(
-                    fontFamily: monoFamily,
-                    fontFamilyFallback: cjkMonoFallback,
-                    fontSize: 12,
-                    color: tokens.ink,
+                  Expanded(
+                    child: Text(
+                      header.value,
+                      style: TextStyle(
+                        fontFamily: monoFamily,
+                        fontFamilyFallback: cjkMonoFallback,
+                        fontSize: textSmall,
+                        color: tokens.ink,
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
-            ],
-          );
-        },
+            ),
+        ],
       ),
     );
   }
@@ -447,7 +505,7 @@ class _ResponseViewerState extends State<ResponseViewer>
     if (prepared == null) {
       return Center(
         child: Text('无请求快照',
-            style: TextStyle(color: tokens.inkFaint, fontSize: 13)),
+            style: TextStyle(color: tokens.inkFaint, fontSize: textBody)),
       );
     }
     final lines = StringBuffer()
@@ -460,23 +518,6 @@ class _ResponseViewerState extends State<ResponseViewer>
         ..writeln()
         ..writeln(prepared.body);
     }
-    return SelectionArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(spaceMd),
-        child: SizedBox(
-          width: double.infinity,
-          child: Text(
-            lines.toString(),
-            style: TextStyle(
-              fontFamily: monoFamily,
-              fontFamilyFallback: cjkMonoFallback,
-              fontSize: 12.5,
-              height: 1.55,
-              color: tokens.ink,
-            ),
-          ),
-        ),
-      ),
-    );
+    return _codePane(lines.toString());
   }
 }

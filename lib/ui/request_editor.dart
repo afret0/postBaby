@@ -63,10 +63,8 @@ class _RequestEditorState extends State<RequestEditor>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _nameRow(request, tokens),
-        const HairlineDivider(),
         _urlBar(request, tokens),
-        const HairlineDivider(),
-        _tabBar(tokens, isGrpc),
+        _tabBar(isGrpc),
         Expanded(
           child: TabBarView(
             controller: _tabs,
@@ -113,7 +111,7 @@ class _RequestEditorState extends State<RequestEditor>
                   style: TextStyle(
                     fontFamily: monoFamily,
                     fontFamilyFallback: cjkMonoFallback,
-                    fontSize: 12,
+                    fontSize: textSmall,
                     color: hasMethod ? tokens.ink : tokens.inkFaint,
                   ),
                 ),
@@ -123,13 +121,13 @@ class _RequestEditorState extends State<RequestEditor>
                   padding: const EdgeInsets.only(right: spaceSm),
                   child: Text('JSON 无效',
                       style:
-                          TextStyle(fontSize: 11.5, color: tokens.danger)),
+                          TextStyle(fontSize: textCaption, color: tokens.danger)),
                 ),
               TextButton.icon(
                 onPressed: () => _pickGrpcMethod(request),
                 icon: const Icon(Icons.list_alt, size: 15),
                 label: const Text('选择方法',
-                    style: TextStyle(fontSize: 12.5)),
+                    style: TextStyle(fontSize: textMono)),
                 style: TextButton.styleFrom(
                     foregroundColor: tokens.accentText),
               ),
@@ -215,7 +213,7 @@ class _RequestEditorState extends State<RequestEditor>
 
   Widget _nameRow(Request request, PbTokens tokens) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(spaceMd, spaceSm, spaceSm, spaceSm),
+      padding: const EdgeInsets.fromLTRB(spaceMd, spaceSm, spaceSm, spaceXs),
       child: Row(
         children: [
           Expanded(
@@ -251,124 +249,153 @@ class _RequestEditorState extends State<RequestEditor>
 
   Widget _urlBar(Request request, PbTokens tokens) {
     return Padding(
-      padding: const EdgeInsets.all(spaceSm),
+      padding: const EdgeInsets.fromLTRB(spaceMd, spaceXs, spaceMd, spaceSm),
       child: Row(
         children: [
-          Container(
-            decoration: BoxDecoration(
-              color: tokens.surfaceAlt,
-              borderRadius: BorderRadius.circular(radiusSm),
-              border: Border.all(color: tokens.hairline),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: spaceSm),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: RequestRunner.methods.contains(request.method)
-                    ? request.method
-                    : 'GET',
-                isDense: true,
-                borderRadius: BorderRadius.circular(radiusSm),
-                dropdownColor: tokens.surface,
-                style: TextStyle(
-                  fontFamily: monoFamily,
-                  fontFamilyFallback: cjkMonoFallback,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: MethodColors.inkOn(request.method, tokens.surfaceAlt),
-                ),
-                items: [
-                  for (final method in RequestRunner.methods)
-                    DropdownMenuItem(
-                      value: method,
-                      child: Text(
-                        method,
-                        style: TextStyle(
-                          color: MethodColors.inkOn(method, tokens.surface),
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+          Expanded(
+            child: Container(
+              height: 42,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: tokens.field,
+                border: Border.all(color: tokens.strong),
+                borderRadius: BorderRadius.circular(radiusSm + 2),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _methodSegment(request, tokens),
+                  Container(width: 1, color: tokens.hairline),
+                  Expanded(
+                    child: _UrlField(
+                      key: ValueKey('url:${request.id}:${request.updateAt}'),
+                      url: request.url,
+                      onChanged: (url) {
+                        state.updateOpenRequest(request.copyWith(url: url));
+                      },
+                      onSend: state.send,
                     ),
+                  ),
                 ],
-                onChanged: (method) {
-                  if (method != null) {
-                    state.updateOpenRequest(request.copyWith(method: method));
-                  }
-                },
               ),
             ),
           ),
-          const SizedBox(width: spaceSm),
-          Expanded(
-            child: _UrlField(
-              key: ValueKey('url:${request.id}:${request.updateAt}'),
-              url: request.url,
-              onChanged: (url) {
-                state.updateOpenRequest(request.copyWith(url: url));
-              },
-              onSend: state.send,
-            ),
-          ),
-          const SizedBox(width: spaceSm),
+          const SizedBox(width: spaceSm + 2),
           state.sending
               ? OutlinedButton(
                   onPressed: state.cancelSend,
                   style: OutlinedButton.styleFrom(
                     foregroundColor: tokens.danger,
                     side: BorderSide(color: tokens.danger),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: spaceMd, vertical: 14),
+                    fixedSize: const Size.fromHeight(42),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: spaceLg),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(radiusSm + 2)),
                   ),
-                  child: const Text('取消'),
+                  child: const Text('取消',
+                      style: TextStyle(
+                          fontSize: textBody, fontWeight: FontWeight.w600)),
                 )
-              : FilledButton(
+              : FilledButton.icon(
                   onPressed: request.url.trim().isEmpty ? null : state.send,
+                  icon: const Icon(Icons.send, size: 15),
+                  label: const Text('发送',
+                      style: TextStyle(
+                          fontSize: textBody, fontWeight: FontWeight.w600)),
                   style: FilledButton.styleFrom(
                     backgroundColor: tokens.accent,
                     foregroundColor: tokens.onAccent,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: spaceLg, vertical: 14),
+                    fixedSize: const Size.fromHeight(42),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: spaceLg - 4),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(radiusSm + 2)),
                   ),
-                  child: const Text('发送',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
                 ),
         ],
       ),
     );
   }
 
-  Widget _tabBar(PbTokens tokens, bool isGrpc) {
-    return Container(
+  Widget _methodSegment(Request request, PbTokens tokens) {
+    final brightness = Theme.of(context).brightness;
+    final method = RequestRunner.methods.contains(request.method)
+        ? request.method
+        : 'GET';
+    return PopupMenuButton<String>(
+      padding: EdgeInsets.zero,
       color: tokens.surface,
-      child: TabBar(
-        controller: _tabs,
-        isScrollable: true,
-        tabAlignment: TabAlignment.start,
-        labelColor: tokens.accentText,
-        unselectedLabelColor: tokens.inkMuted,
-        indicatorColor: tokens.accent,
-        indicatorSize: TabBarIndicatorSize.label,
-        dividerColor: tokens.hairline,
-        labelStyle:
-            const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-        tabs: [
-          if (isGrpc) ...[
-            const Tab(text: 'Metadata'),
-            const Tab(text: 'Message'),
-            const Tab(text: 'Description'),
-          ] else ...[
-            const Tab(text: 'Headers'),
-            const Tab(text: 'Params'),
-            const Tab(text: 'Body'),
-            const Tab(text: 'Description'),
+      borderRadius: BorderRadius.circular(radiusSm),
+      position: PopupMenuPosition.under,
+      tooltip: '请求方法',
+      onSelected: (method) {
+        state.updateOpenRequest(request.copyWith(method: method));
+      },
+      itemBuilder: (context) => [
+        for (final item in RequestRunner.methods)
+          PopupMenuItem(
+            value: item,
+            child: Text(
+              item,
+              style: TextStyle(
+                fontFamily: monoFamily,
+                fontFamilyFallback: cjkMonoFallback,
+                fontSize: textMono,
+                fontWeight: FontWeight.w700,
+                color: MethodColors.inkOn(item, tokens.surface, brightness),
+              ),
+            ),
+          ),
+      ],
+      child: Container(
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: spaceMd - 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              method,
+              style: TextStyle(
+                fontFamily: monoFamily,
+                fontFamilyFallback: cjkMonoFallback,
+                fontSize: textMono,
+                fontWeight: FontWeight.w700,
+                color: MethodColors.inkOn(method, tokens.field, brightness),
+              ),
+            ),
+            const SizedBox(width: spaceXs),
+            Icon(Icons.keyboard_arrow_down,
+                size: 15, color: tokens.inkFaint),
           ],
-        ],
+        ),
       ),
+    );
+  }
+
+  Widget _tabBar(bool isGrpc) {
+    return TabBar(
+      controller: _tabs,
+      isScrollable: true,
+      tabAlignment: TabAlignment.start,
+      tabs: [
+        if (isGrpc) ...[
+          const Tab(text: 'Metadata'),
+          const Tab(text: 'Message'),
+          const Tab(text: 'Description'),
+        ] else ...[
+          const Tab(text: 'Headers'),
+          const Tab(text: 'Params'),
+          const Tab(text: 'Body'),
+          const Tab(text: 'Description'),
+        ],
+      ],
     );
   }
 
   Widget _kvTab(String raw, String kind, ValueChanged<String> onChanged) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(spaceMd),
+      padding: const EdgeInsets.fromLTRB(spaceMd, spaceSm, spaceMd, spaceMd),
       child: KvEditor(
         key: ValueKey('$kind:${state.requestId}:${state.openRequest?.updateAt}'),
         entries: KvEntry.listFromJson(raw),
@@ -393,7 +420,7 @@ class _RequestEditorState extends State<RequestEditor>
                   padding: const EdgeInsets.only(right: spaceSm),
                   child: ChoiceChip(
                     label: Text(mode,
-                        style: const TextStyle(fontSize: 11.5)),
+                        style: const TextStyle(fontSize: textCaption)),
                     selected: request.bodyMode == mode,
                     showCheckmark: false,
                     selectedColor: tokens.accentSoft,
@@ -484,13 +511,13 @@ class _UrlField extends StatefulWidget {
 }
 
 class _UrlFieldState extends State<_UrlField> {
-  late TextEditingController _controller;
+  late PbVarEditingController _controller;
   late FocusNode _focus;
 
   @override
   void initState() {
     super.initState();
-    _controller = TextEditingController(text: widget.url);
+    _controller = PbVarEditingController(text: widget.url);
     _focus = FocusNode();
   }
 
@@ -523,32 +550,25 @@ class _UrlFieldState extends State<_UrlField> {
         focusNode: _focus,
         onChanged: widget.onChanged,
         onSubmitted: (_) => widget.onSend(),
+        textAlignVertical: TextAlignVertical.center,
         style: TextStyle(
           fontFamily: monoFamily,
           fontFamilyFallback: cjkMonoFallback,
-          fontSize: 13,
+          fontSize: textBody,
           color: tokens.ink,
+          height: 1.4,
         ),
         decoration: InputDecoration(
           isDense: true,
+          isCollapsed: true,
           hintText: 'https://api.example.com/{{path}}',
-          hintStyle: TextStyle(color: tokens.inkFaint, fontSize: 13),
-          contentPadding: const EdgeInsets.symmetric(
-              horizontal: spaceMd, vertical: 13),
-          filled: true,
-          fillColor: tokens.surfaceAlt,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(radiusSm),
-            borderSide: BorderSide(color: tokens.hairline),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(radiusSm),
-            borderSide: BorderSide(color: tokens.hairline),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(radiusSm),
-            borderSide: BorderSide(color: tokens.accent, width: 1.4),
-          ),
+          hintStyle: TextStyle(color: tokens.inkFaint, fontSize: textBody),
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: spaceMd - 2),
+          filled: false,
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
         ),
       ),
     );
@@ -599,7 +619,7 @@ class _InlineNameState extends State<_InlineName> {
         onSubmitted: (_) => _commit(),
         onTapOutside: (_) => _commit(),
         style: TextStyle(
-            fontSize: 14.5, fontWeight: FontWeight.w600, color: tokens.ink),
+            fontSize: textName, fontWeight: FontWeight.w600, color: tokens.ink),
         decoration: const InputDecoration(isDense: true),
       );
     }
@@ -616,7 +636,7 @@ class _InlineNameState extends State<_InlineName> {
           widget.name,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-              fontSize: 14.5, fontWeight: FontWeight.w600, color: tokens.ink),
+              fontSize: textName, fontWeight: FontWeight.w600, color: tokens.ink),
         ),
       ),
     );
@@ -669,15 +689,15 @@ class _MonoAreaState extends State<_MonoArea> {
         fontFamily: widget.mono ? monoFamily : miSansFamily,
         fontFamilyFallback:
             widget.mono ? cjkMonoFallback : cjkSansFallback,
-        fontSize: 12.5,
-        height: 1.55,
+        fontSize: textMono,
+        height: monoLineHeight,
         color: tokens.ink,
       ),
       decoration: InputDecoration(
         hintText: widget.hint,
-        hintStyle: TextStyle(color: tokens.inkFaint, fontSize: 12.5),
+        hintStyle: TextStyle(color: tokens.inkFaint, fontSize: textMono),
         filled: true,
-        fillColor: tokens.surfaceAlt,
+        fillColor: tokens.field,
         contentPadding: const EdgeInsets.all(spaceMd),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(radiusSm),
@@ -686,6 +706,10 @@ class _MonoAreaState extends State<_MonoArea> {
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(radiusSm),
           borderSide: BorderSide(color: tokens.hairline),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(radiusSm),
+          borderSide: BorderSide(color: tokens.strong),
         ),
       ),
     );

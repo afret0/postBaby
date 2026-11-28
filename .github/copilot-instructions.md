@@ -60,4 +60,10 @@ go run . -migrate-from sqlite -migrate-from-dsn a.db -migrate-to mysql -migrate-
 
 ## UI
 
-两栏布局（集合列表 + 编辑器/响应，2026-11-28 应用户要求移除工作空间侧栏）：工作空间切换/新建/重命名/删除全部在顶栏 `_workspaceSwitcher` 的 PopupMenuButton 里（重命名/删除只作用于当前空间），导入 Postman 在集合栏标题旁图标按钮。主题 token 参考 onenote，主色 Postman 橙 `#FF6C37`（[lib/ui/theme.dart](../lib/ui/theme.dart) MethodColors）。编辑器 `_MonoArea` 以 updateAt 作 key，防抖 500ms 才落库，非法 JSON 期间靠 rawMessage/原文保真。
+两栏布局（集合列表 + 编辑器/响应，2026-11-28 应用户要求移除工作空间侧栏）：工作空间切换/新建/重命名/删除全部在顶栏 `_workspaceSwitcher` 的 PopupMenuButton 里（重命名/删除只作用于当前空间），导入 Postman 在集合栏标题旁图标按钮。编辑器 `_MonoArea` 以 updateAt 作 key，防抖 500ms 才落库，非法 JSON 期间靠 rawMessage/原文保真。
+
+视觉方案 A（2026-11-28 用户确认「中性底 + 橙信号」）：主色 Postman 橙 `#FF6C37` 只做信号（选中条、tab 下划线、发送按钮、变量高亮），大面积用中性底。列表栏 `paper` 底，主区是 `surface` 圆角卡（radiusMd + hairline 边框 + clip）；选中行 accentSoft 底 + 左 3px 橙条。全部颜色走 [lib/ui/theme.dart](../lib/ui/theme.dart) PbTokens，字号走常量（textMicro 10.5 / textCaption 11 / textSmall 12 / textBody 13 / textTitle 14 / textName 15 / textMono 12.5，monoLineHeight 1.75），不再散写裸字号。`MethodColors.of(method, brightness)` / `inkOn(method, background, brightness)` 双主题分色，`readableOn` 二分保证 4.5:1 —— `test/theme_contrast_test.dart` 锁定两主题全部文本/语法色对比度，改 token 必跑。`{{var}}` 高亮统一用 widgets.dart 的 `PbVarEditingController`（URL 栏与 KvEditor value 共用）。响应代码区：`_codePane` 行号（SelectionContainer.disabled 不可选）+ JSON 高亮（[lib/ui/json_highlight.dart](../lib/ui/json_highlight.dart)，pretty 才可高亮，raw 纯文本），Pretty/Raw 是真实二态段控。
+
+## logo 与图标
+
+像素风 L1「纸飞机+闪电」（2026-11-28 用户确认）。唯一真源 `assets/logo_source.png`（1254×1254，入 git、**不进 bundle**）；`assets/logo.png`（512 圆角透明）是应用内品牌图，pubspec assets 已收录。换图后跑 `~/.copilot/tools/mongoenv/bin/python tool/gen_icons.py` 一次重生成五端图标（mac appiconset / web favicon+icons / android mipmap / windows ico），全程 NEAREST 重采样，mac 用 Big Sur 824/r185 网格；脚本自检「artwork bbox 覆盖 ≥0.77」（是轮廓外接框占画布比例，**不是亮像素占比**）+ 四角透明 + maskable 不透明。换 logo 时 web/index.html 的 `favicon.png?v=` 版本号要同步 +1，否则浏览器缓存旧图标。

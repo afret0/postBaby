@@ -99,17 +99,21 @@ class _KvEditorState extends State<KvEditor> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _colHeader(tokens),
         for (var i = 0; i < _rows.length; i++)
-          Padding(
-            padding: const EdgeInsets.only(bottom: spaceXs),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: tokens.hairline)),
+            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 SizedBox(
-                  width: 28,
+                  width: 30,
                   child: Checkbox(
                     value: _rows[i].enabled,
                     visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     onChanged: (value) {
                       _rows[i].enabled = value ?? true;
                       _emit();
@@ -120,7 +124,6 @@ class _KvEditorState extends State<KvEditor> {
                   flex: 4,
                   child: _cell(_rows[i].key, widget.keyHint),
                 ),
-                const SizedBox(width: spaceSm),
                 Expanded(
                   flex: 6,
                   child: _cell(
@@ -129,13 +132,12 @@ class _KvEditorState extends State<KvEditor> {
                     obscure: widget.showSecret && _rows[i].secret,
                   ),
                 ),
-                if (widget.showDescription) ...[
-                  const SizedBox(width: spaceSm),
+                if (widget.showDescription)
                   Expanded(
                     flex: 4,
-                    child: _cell(_rows[i].description, 'Description'),
+                    child: _cell(_rows[i].description, 'Description',
+                        mono: false),
                   ),
-                ],
                 if (widget.showSecret)
                   PbIconButton(
                     icon: _rows[i].secret
@@ -171,33 +173,60 @@ class _KvEditorState extends State<KvEditor> {
     );
   }
 
+  Widget _colHeader(PbTokens tokens) {
+    final labelStyle = TextStyle(
+      fontSize: textMicro,
+      fontWeight: FontWeight.w600,
+      letterSpacing: 0.8,
+      color: tokens.inkFaint,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(left: 30, bottom: spaceSm - 1),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 4,
+            child: Text(widget.keyHint.toUpperCase(), style: labelStyle),
+          ),
+          Expanded(
+            flex: 6,
+            child: Text(widget.valueHint.toUpperCase(), style: labelStyle),
+          ),
+          if (widget.showDescription)
+            Expanded(
+              flex: 4,
+              child: Text('DESCRIPTION', style: labelStyle),
+            ),
+          if (widget.showSecret) const SizedBox(width: 32),
+          const SizedBox(width: 32),
+        ],
+      ),
+    );
+  }
+
   Widget _cell(TextEditingController controller, String hint,
-      {bool obscure = false}) {
+      {bool obscure = false, bool mono = true}) {
     final tokens = pbOf(context);
     return TextField(
       controller: controller,
       obscureText: obscure,
       onChanged: (_) => _emit(),
       style: TextStyle(
-        fontFamily: monoFamily,
-        fontFamilyFallback: cjkMonoFallback,
-        fontSize: 12.5,
+        fontFamily: mono ? monoFamily : miSansFamily,
+        fontFamilyFallback: mono ? cjkMonoFallback : cjkSansFallback,
+        fontSize: textMono,
         color: tokens.ink,
       ),
       decoration: InputDecoration(
         isDense: true,
         hintText: hint,
-        hintStyle: TextStyle(color: tokens.inkFaint, fontSize: 12.5),
+        hintStyle: TextStyle(color: tokens.inkFaint, fontSize: textMono),
         contentPadding: const EdgeInsets.symmetric(
-            horizontal: spaceSm, vertical: spaceSm),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(radiusSm),
-          borderSide: BorderSide(color: tokens.hairline),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(radiusSm),
-          borderSide: BorderSide(color: tokens.hairline),
-        ),
+            horizontal: spaceSm, vertical: spaceSm + 1),
+        filled: false,
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
       ),
     );
   }
@@ -214,14 +243,14 @@ class _Row {
 
   factory _Row.of(KvEntry entry) => _Row(
         key: TextEditingController(text: entry.key),
-        value: TextEditingController(text: entry.value),
+        value: PbVarEditingController(text: entry.value),
         description: TextEditingController(text: entry.description),
         enabled: entry.enabled,
         secret: entry.secret,
       );
 
   final TextEditingController key;
-  final TextEditingController value;
+  final PbVarEditingController value;
   final TextEditingController description;
   bool enabled;
   bool secret;
