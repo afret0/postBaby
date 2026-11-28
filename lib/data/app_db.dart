@@ -459,17 +459,30 @@ class AppDb extends _$AppDb {
           await customStatement('PRAGMA foreign_keys = ON');
         },
         onUpgrade: (m, from, to) async {
-          if (from < 2) {
+          if (from < 2 && !await _tableExists('history_entries')) {
             await m.createTable(historyEntries);
           }
-          if (from < 3) {
+          if (from < 3 && !await _columnExists('requests', 'folder_path')) {
             await m.addColumn(requests, requests.folderPath);
           }
-          if (from < 4) {
+          if (from < 4 && !await _columnExists('requests', 'examples')) {
             await m.addColumn(requests, requests.examples);
           }
         },
       );
+
+  Future<bool> _tableExists(String table) async {
+    final rows = await customSelect(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+      variables: [Variable<String>(table)],
+    ).get();
+    return rows.isNotEmpty;
+  }
+
+  Future<bool> _columnExists(String table, String column) async {
+    final rows = await customSelect('PRAGMA table_info($table)').get();
+    return rows.any((r) => r.data['name'] == column);
+  }
 
   Future<String> setting(String key, {String fallback = ''}) async {
     final row = await (select(settings)..where((t) => t.key.equals(key)))
