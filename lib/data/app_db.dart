@@ -194,6 +194,51 @@ class KvEntry {
       jsonEncode(entries.map((e) => e.toJson()).toList());
 }
 
+class HeaderPresets {
+  static List<KvEntry> decode(String raw) {
+    if (raw.isEmpty) {
+      return [];
+    }
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) {
+      return [];
+    }
+    return [
+      for (final item in decoded.whereType<Map<String, dynamic>>())
+        KvEntry(
+          key: item['key'] as String? ?? '',
+          value: item['value'] as String? ?? '',
+        ),
+    ];
+  }
+
+  static String encode(List<KvEntry> presets) => jsonEncode([
+        for (final preset in presets)
+          {'key': preset.key, 'value': preset.value},
+      ]);
+
+  static List<KvEntry> apply(List<KvEntry> headers, KvEntry preset) {
+    final index = headers.indexWhere((header) => header.key == preset.key);
+    if (index < 0) {
+      return [...headers, KvEntry(key: preset.key, value: preset.value)];
+    }
+    final existing = headers[index];
+    return [
+      for (var i = 0; i < headers.length; i++)
+        if (i == index)
+          KvEntry(
+            key: existing.key,
+            value: preset.value,
+            enabled: true,
+            description: existing.description,
+            secret: existing.secret,
+          )
+        else
+          headers[i],
+    ];
+  }
+}
+
 @DriftDatabase(tables: [
   Workspaces,
   Collections,
@@ -223,6 +268,7 @@ class AppDb extends _$AppDb {
   static const lastWorkspaceKey = 'lastWorkspace';
   static const lastRequestKeyPrefix = 'lastRequest:';
   static const activeEnvKeyPrefix = 'activeEnv:';
+  static const headerPresetsKeyPrefix = 'headerPresets:';
   static const collapsedCollectionKeyPrefix = 'collectionCollapsed:';
   static const collapsedFolderKeyPrefix = 'folderCollapsed:';
   static const paneWidthListKey = 'paneWidth:list';
@@ -636,6 +682,9 @@ class AppDb extends _$AppDb {
         .go();
     await (delete(settings)
           ..where((t) => t.key.equals('$lastRequestKeyPrefix$id')))
+        .go();
+    await (delete(settings)
+          ..where((t) => t.key.equals('$headerPresetsKeyPrefix$id')))
         .go();
   }
 

@@ -10,6 +10,7 @@ import '../grpc/proto_parser.dart';
 import '../http/request_runner.dart';
 import '../state/app_state.dart';
 import 'grpc_method_dialog.dart';
+import 'header_preset_dialog.dart';
 import 'history_dialog.dart';
 import 'theme.dart';
 import 'variables_editor.dart';
@@ -80,7 +81,7 @@ class _RequestEditorState extends State<RequestEditor>
                 : [
                     _kvTab(request.headers, 'Header', (raw) {
                       state.updateOpenRequest(request.copyWith(headers: raw));
-                    }),
+                    }, showPresets: true),
                     _kvTab(request.params, 'Query Param', (raw) {
                       state.updateOpenRequest(request.copyWith(params: raw));
                     }),
@@ -401,8 +402,9 @@ class _RequestEditorState extends State<RequestEditor>
     );
   }
 
-  Widget _kvTab(String raw, String kind, ValueChanged<String> onChanged) {
-    return SingleChildScrollView(
+  Widget _kvTab(String raw, String kind, ValueChanged<String> onChanged,
+      {bool showPresets = false}) {
+    final editor = SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(spaceMd, spaceSm, spaceMd, spaceMd),
       child: KvEditor(
         key: ValueKey('$kind:${state.requestId}:${state.openRequest?.updateAt}'),
@@ -410,6 +412,86 @@ class _RequestEditorState extends State<RequestEditor>
         varsOf: state.effectiveVars,
         onChanged: (entries) => onChanged(KvEntry.listToJson(entries)),
         showDescription: true,
+      ),
+    );
+    if (!showPresets) {
+      return editor;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(spaceMd, spaceSm, spaceMd, 0),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [_presetsButton()],
+          ),
+        ),
+        Expanded(child: editor),
+      ],
+    );
+  }
+
+  Widget _presetsButton() {
+    final tokens = pbOf(context);
+    final presets = state.headerPresets;
+    return PopupMenuButton<int>(
+      color: tokens.surface,
+      borderRadius: BorderRadius.circular(radiusSm),
+      position: PopupMenuPosition.under,
+      onSelected: (index) async {
+        if (index < 0) {
+          await showHeaderPresetDialog(context, state);
+          return;
+        }
+        state.applyHeaderPreset(presets[index]);
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem(
+          value: -1,
+          child: Text('Manage Presets',
+              style: TextStyle(fontSize: textSmall, color: tokens.ink)),
+        ),
+        if (presets.isNotEmpty) const PopupMenuDivider(),
+        for (var i = 0; i < presets.length; i++)
+          PopupMenuItem(
+            value: i,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 320),
+              child: Text(
+                presets[i].value.isEmpty
+                    ? presets[i].key
+                    : '${presets[i].key}: ${presets[i].value}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: monoFamily,
+                  fontFamilyFallback: cjkMonoFallback,
+                  fontSize: textMono,
+                  color: tokens.ink,
+                ),
+              ),
+            ),
+          ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+            horizontal: spaceSm + 2, vertical: spaceXs + 1),
+        decoration: BoxDecoration(
+          color: tokens.surfaceAlt,
+          borderRadius: BorderRadius.circular(radiusSm),
+          border: Border.all(color: tokens.hairline),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Presets',
+                style:
+                    TextStyle(fontSize: textCaption, color: tokens.inkMuted)),
+            const SizedBox(width: spaceXs),
+            Icon(Icons.keyboard_arrow_down, size: 15, color: tokens.inkFaint),
+          ],
+        ),
       ),
     );
   }

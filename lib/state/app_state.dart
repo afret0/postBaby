@@ -31,6 +31,7 @@ class AppState extends ChangeNotifier {
   List<Request> requests = [];
   List<Environment> environments = [];
   List<KvEntry> globals = [];
+  List<KvEntry> headerPresets = [];
   Set<String> collapsedCollections = {};
   Set<String> collapsedFolders = {};
 
@@ -127,6 +128,7 @@ class AppState extends ChangeNotifier {
       collections = [];
       requests = [];
       environments = [];
+      headerPresets = [];
       collapsedCollections = {};
       collapsedFolders = {};
       return;
@@ -154,6 +156,8 @@ class AppState extends ChangeNotifier {
     };
     environments = await db.environmentsOf(id);
     globals = await db.globalVars();
+    headerPresets = HeaderPresets.decode(
+        await db.setting('${AppDb.headerPresetsKeyPrefix}$id'));
     final rememberedEnv =
         await db.setting('${AppDb.activeEnvKeyPrefix}$id');
     activeEnvId = environments.any((e) => e.id == rememberedEnv)
@@ -479,6 +483,32 @@ class AppState extends ChangeNotifier {
     }
     notifyListeners();
     developer.log('done, 切换激活环境, activeEnvId: ${id ?? '无'}');
+  }
+
+  Future<void> saveHeaderPresets(List<KvEntry> presets) async {
+    final ws = workspaceId;
+    if (ws == null) {
+      return;
+    }
+    headerPresets = presets;
+    await db.setSetting(
+        '${AppDb.headerPresetsKeyPrefix}$ws', HeaderPresets.encode(presets));
+    notifyListeners();
+    developer.log(
+        'done, 保存 Header 预设, workspaceId: $ws, count: ${presets.length}');
+  }
+
+  void applyHeaderPreset(KvEntry preset) {
+    final request = openRequest;
+    if (request == null) {
+      return;
+    }
+    final headers = KvEntry.listFromJson(request.headers);
+    final replaced = headers.any((header) => header.key == preset.key);
+    updateOpenRequest(request.copyWith(
+        headers: KvEntry.listToJson(HeaderPresets.apply(headers, preset))));
+    developer.log(
+        'hit, 应用 Header 预设, requestId: ${request.id}, key: ${preset.key}, 覆盖同名: $replaced');
   }
 
   Future<void> createEnvironment(String name) async {
