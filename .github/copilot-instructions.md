@@ -87,9 +87,9 @@ macOS 两份 entitlements 必须含 `com.apple.security.network.client`（出站
 - 应用库真实路径 `~/Library/Containers/com.afret0.postbaby/Data/Documents/postbaby.sqlite`（sandbox 容器）；**SQL 列名是 snake_case**（workspace_id/collection_id/body_mode），drift Dart 侧才是 camelCase。直写库前先 `.backup`、pgrep -x postbaby 精确 kill、写完 open 重开。
 - 源数据本身有 2 条非法 JSON body（GetWhiteBlackList 尾部 ¢、guild 移除成员 {"uid":}），按原文保真迁移，勿"修复"。
 
-## mac 注入式 ⌘V/⌘A（Raycast 剪贴板，2026-11-28）
+## mac 注入式编辑键（Raycast 剪贴板，2026-11-28，默认六键）
 
-Raycast 等剪贴板管理器 CGEvent 注入的 ⌘V/⌘A 只把 Command 挂在 keyDown flags、前面没有 flagsChanged（engine #184571），Flutter 丢修饰键后打进裸 v/a（密码框粘不进）。修复沿用 onenote 先例：`macos/Runner/MainFlutterWindow.swift` 的 flags-only local monitor（flagsChanged 维护 commandSeen；注入形状 down+up 两半都吞）→ MethodChannel `postbaby/synthetic_paste` → `lib/synthetic_paste.dart` 对 `focusManager.primaryFocus` 派发 PasteTextIntent/SelectAllTextIntent；物理按键原路放行。`test/synthetic_paste_test.dart` 锁定（含 obscureText 密码框）。真机验证坑：**NSLog 不落 unified log（log show 查不到）**，要直接跑 `Contents/MacOS/postbaby` 重定向 stderr 抓取；CGEvent postToPid 复现注入形状时 app 必须前台（先 `open -a` 再发，脚本里核对 frontmostApplication）。
+Raycast 等剪贴板管理器 CGEvent 注入的 ⌘V/⌘A/⌘C/⌘X/⌘Z/⇧⌘Z 只把 Command 挂在 keyDown flags、前面没有 flagsChanged（engine #184571），Flutter 丢修饰键后打进裸字母（密码框粘不进）。修复沿用 onenote 先例并扩到六键（全局规矩 flutter-clipboard-paste-copy：新 mac 项目默认装）：`macos/Runner/MainFlutterWindow.swift` 的 flags-only local monitor（flagsChanged 维护 commandSeen；注入形状 down+up 两半都吞，⇧⌘Z=redo）→ MethodChannel `postbaby/synthetic_paste` → `lib/synthetic_paste.dart` 对 `focusManager.primaryFocus` 派发 Paste/SelectAll/CopySelectionTextIntent（cut 用 `.cut` 构造，SDK 无独立 Cut 意图）/Undo/RedoTextIntent；物理按键原路放行。`test/synthetic_paste_test.dart` 锁定六键（含 obscureText 密码框；undo/redo 测试要 600ms pump 跨过 UndoHistory 节流）。真机验证坑：**NSLog 不落 unified log（log show 查不到）**，要直接跑 `Contents/MacOS/postbaby` 重定向 stderr 抓取；CGEvent postToPid 复现注入形状时 app 必须前台（先 `open -a` 再发，脚本里核对 frontmostApplication）。
 
 ## logo 与图标
 

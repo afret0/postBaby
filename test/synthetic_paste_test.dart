@@ -14,7 +14,10 @@ void main() {
     );
   }
 
+  final clipboardWrites = <String>[];
+
   void mockClipboard(String text) {
+    clipboardWrites.clear();
     binding.defaultBinaryMessenger.setMockMethodCallHandler(
       SystemChannels.platform,
       (call) async {
@@ -23,6 +26,10 @@ void main() {
         }
         if (call.method == 'Clipboard.hasStrings') {
           return {'value': true};
+        }
+        if (call.method == 'Clipboard.setData') {
+          clipboardWrites.add((call.arguments as Map)['text'] as String);
+          return null;
         }
         return null;
       },
@@ -87,6 +94,71 @@ void main() {
 
     expect(controller.selection.baseOffset, 0);
     expect(controller.selection.extentOffset, 'secret'.length);
+  });
+
+  testWidgets('合成复制把选中文本写入剪贴板且不改动内容', (tester) async {
+    SyntheticPaste.install();
+    mockClipboard('');
+    final controller = TextEditingController(text: 'hello')
+      ..selection = const TextSelection(baseOffset: 0, extentOffset: 5);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: TextField(controller: controller, autofocus: true),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await deliverSynthetic('copy');
+    await tester.pumpAndSettle();
+
+    expect(clipboardWrites, ['hello']);
+    expect(controller.text, 'hello');
+  });
+
+  testWidgets('合成剪切清空选区并写入剪贴板', (tester) async {
+    SyntheticPaste.install();
+    mockClipboard('');
+    final controller = TextEditingController(text: 'hello')
+      ..selection = const TextSelection(baseOffset: 0, extentOffset: 5);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: TextField(controller: controller, autofocus: true),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await deliverSynthetic('cut');
+    await tester.pumpAndSettle();
+
+    expect(clipboardWrites, ['hello']);
+    expect(controller.text, isEmpty);
+  });
+
+  testWidgets('合成撤销与重做回退并恢复上一次编辑', (tester) async {
+    SyntheticPaste.install();
+    final controller = TextEditingController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: TextField(controller: controller, autofocus: true),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), 'a');
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.enterText(find.byType(TextField), 'ab');
+    await tester.pump(const Duration(milliseconds: 600));
+
+    await deliverSynthetic('undo');
+    await tester.pumpAndSettle();
+    expect(controller.text, 'a');
+
+    await deliverSynthetic('redo');
+    await tester.pumpAndSettle();
+    expect(controller.text, 'ab');
   });
 
   testWidgets('祖先 PasteTextIntent override 优先于标准粘贴', (tester) async {
