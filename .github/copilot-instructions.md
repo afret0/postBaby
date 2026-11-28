@@ -38,6 +38,10 @@ go run . -migrate-from sqlite -migrate-from-dsn a.db -migrate-to mysql -migrate-
 - 只支持 unary + server streaming；client/bidi streaming 显式报错。
 - 真机冒烟先例：`grpc.NewServer()` + `health.NewServer()` + `reflection.Register`，Dart 侧 `dart run` 直接调 GrpcRunner（grpc 包纯 Dart，不依赖 Flutter）。
 
+## 交付流程（项目级授权，2026-11-28 用户明确）
+
+每次任务完成后自动安装并重启运行，无需逐次询问：`flutter build macos --release` → 若有旧进程先 `pgrep -x postbaby` 找到 PID 精确 kill → `rm -rf /Applications/postbaby.app && cp -R build/macos/Build/Products/Release/postbaby.app /Applications/` → `open /Applications/postbaby.app` → `pgrep -x postbaby` 验证存活。commit/push 仍按全局规矩逐次确认，本授权只覆盖安装与启动。
+
 ## UI
 
 三栏布局参考 GaDou，主题 token 参考 onenote，主色 Postman 橙 `#FF6C37`（[lib/ui/theme.dart](../lib/ui/theme.dart) MethodColors）。编辑器 `_MonoArea` 以 updateAt 作 key，防抖 500ms 才落库，非法 JSON 期间靠 rawMessage/原文保真。
