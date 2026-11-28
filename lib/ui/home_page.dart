@@ -619,8 +619,10 @@ class _HomePageState extends State<HomePage> {
             folderKey: child.key));
         children.add(KeyedSubtree(
             key: ValueKey('f:$stateKey'),
-            child:
-                _folderHeader(collection, child, collapsed, tokens, depth)));
+            child: _indentGuides(
+                _folderHeader(collection, child, collapsed, tokens, depth),
+                depth,
+                tokens)));
         if (!collapsed) {
           _emitFolderChildren(collection, child, tokens, depth + 1, entries,
               children, draggable);
@@ -634,7 +636,8 @@ class _HomePageState extends State<HomePage> {
             requestId: request.id,
             folderKey:
                 KvEntry.decodeFolderPath(request.folderPath).join('/')));
-        Widget row = _requestItem(request, tokens, depth: depth);
+        Widget row = _indentGuides(
+            _requestItem(request, tokens, depth: depth), depth, tokens);
         if (draggable) {
           row = _reorderHandle(index, row);
         }
@@ -642,6 +645,29 @@ class _HomePageState extends State<HomePage> {
             KeyedSubtree(key: ValueKey('r:${request.id}'), child: row));
       }
     }
+  }
+
+  static double _indentOf(int depth) =>
+      depth == 0 ? spaceSm : spaceSm + 2 + depth * 14;
+
+  Widget _indentGuides(Widget row, int depth, PbTokens tokens) {
+    if (depth <= 0) {
+      return row;
+    }
+    return Stack(
+      children: [
+        row,
+        for (var level = 0; level < depth; level++)
+          Positioned(
+            left: _indentOf(level) + 7,
+            top: 0,
+            bottom: 0,
+            child: IgnorePointer(
+              child: Container(width: 1, color: tokens.hairline),
+            ),
+          ),
+      ],
+    );
   }
 
   Widget _reorderHandle(int index, Widget child) {
@@ -772,8 +798,7 @@ class _HomePageState extends State<HomePage> {
         borderRadius: BorderRadius.circular(radiusSm + 1),
         onTap: () => state.toggleFolderCollapsed(stateKey),
         child: Padding(
-          padding: EdgeInsets.only(
-              left: spaceSm + 2 + depth * 14, bottom: 2),
+          padding: EdgeInsets.only(left: _indentOf(depth), bottom: 2),
           child: SizedBox(
             height: 30,
             child: Row(
@@ -906,7 +931,7 @@ class _HomePageState extends State<HomePage> {
 
   Widget _requestItem(Request request, PbTokens tokens, {int depth = 0}) {
     final selected = request.id == state.requestId;
-    final indent = spaceSm + 2 + depth * 14;
+    final indent = _indentOf(depth);
     final row = Padding(
       padding: EdgeInsets.only(left: indent, bottom: 2),
       child: Material(
