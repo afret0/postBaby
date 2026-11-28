@@ -28,6 +28,14 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
   bool _globalsSelected = false;
   List<KvEntry>? _draftVars;
   String? _draftName;
+  final TextEditingController _searchController = TextEditingController();
+  String _varQuery = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   AppState get state => widget.state;
 
@@ -84,6 +92,8 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
     setState(() {
       _globalsSelected = globals;
       _selectedEnvId = globals ? null : envId;
+      _searchController.clear();
+      _varQuery = '';
     });
   }
 
@@ -259,6 +269,24 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
                     ),
                   ),
                   const HairlineDivider(),
+                  if (_globalsSelected || env != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                          spaceMd, spaceSm, spaceMd, 0),
+                      child: Row(
+                        children: [
+                          SizedBox(width: 240, child: _varSearchBox(tokens)),
+                          if (_varQuery.isNotEmpty) ...[
+                            const SizedBox(width: spaceSm),
+                            Text(
+                                '匹配 ${_matchCount(_currentVars, _varQuery)} 条',
+                                style: TextStyle(
+                                    fontSize: textCaption,
+                                    color: tokens.inkFaint)),
+                          ],
+                        ],
+                      ),
+                    ),
                   Expanded(
                     child: _globalsSelected || env != null
                         ? SingleChildScrollView(
@@ -272,6 +300,7 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
                                 _draftVars = vars;
                               },
                               showDescription: true,
+                              filterQuery: _varQuery,
                             ),
                           )
                         : Center(
@@ -286,6 +315,65 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  static int _matchCount(List<KvEntry> vars, String query) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty) {
+      return vars.length;
+    }
+    return vars
+        .where((e) =>
+            e.key.toLowerCase().contains(q) ||
+            e.value.toLowerCase().contains(q))
+        .length;
+  }
+
+  Widget _varSearchBox(PbTokens tokens) {
+    return Container(
+      height: 32,
+      padding: const EdgeInsets.only(left: spaceSm + 2),
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        border: Border.all(color: tokens.hairline),
+        borderRadius: BorderRadius.circular(radiusSm),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.search, size: 15, color: tokens.inkFaint),
+          const SizedBox(width: spaceSm - 1),
+          Expanded(
+            child: TextField(
+              controller: _searchController,
+              onChanged: (value) {
+                setState(() => _varQuery = value);
+              },
+              textAlignVertical: TextAlignVertical.center,
+              style: TextStyle(fontSize: textSmall, color: tokens.ink),
+              decoration: InputDecoration(
+                isDense: true,
+                isCollapsed: true,
+                hintText: '搜索变量',
+                hintStyle:
+                    TextStyle(color: tokens.inkFaint, fontSize: textSmall),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+              ),
+            ),
+          ),
+          if (_searchController.text.isNotEmpty)
+            PbIconButton(
+              icon: Icons.close,
+              size: 14,
+              onPressed: () {
+                _searchController.clear();
+                setState(() => _varQuery = '');
+              },
+            ),
+        ],
       ),
     );
   }

@@ -243,90 +243,110 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
           ),
-          PopupMenuButton<String>(
-            color: tokens.surface,
-            borderRadius: BorderRadius.circular(radiusSm),
-            position: PopupMenuPosition.under,
-            onSelected: (action) async {
-              await state.setActiveEnv(
-                  action == 'none' ? null : action.substring(4));
-            },
-            itemBuilder: (context) => [
-              for (final env in state.environments)
-                PopupMenuItem(
-                  value: 'env:${env.id}',
-                  child: Text(
-                    env.name,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: env.id == state.activeEnvId
-                          ? FontWeight.w600
-                          : FontWeight.w400,
-                      color: env.id == state.activeEnvId
-                          ? tokens.accentText
-                          : tokens.ink,
-                    ),
-                  ),
-                ),
-              if (state.environments.isNotEmpty) const PopupMenuDivider(),
-              PopupMenuItem(
-                value: 'none',
-                child: Text(
-                  '无环境',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: state.activeEnvId == null
-                        ? FontWeight.w600
-                        : FontWeight.w400,
-                    color: state.activeEnvId == null
-                        ? tokens.accentText
-                        : tokens.ink,
-                  ),
-                ),
-              ),
-            ],
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: Container(
-                height: 32,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: spaceSm + 2),
-                decoration: BoxDecoration(
+          Container(
+            height: 32,
+            decoration: BoxDecoration(
+              color: tokens.surface,
+              border: Border.all(color: tokens.hairline),
+              borderRadius: BorderRadius.circular(radiusSm),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PopupMenuButton<String>(
                   color: tokens.surface,
-                  border: Border.all(color: tokens.hairline),
                   borderRadius: BorderRadius.circular(radiusSm),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '{}',
-                      style: TextStyle(
-                        fontFamily: monoFamily,
-                        fontFamilyFallback: cjkMonoFallback,
-                        fontSize: textCaption,
-                        fontWeight: FontWeight.w700,
-                        color: tokens.accentText,
+                  position: PopupMenuPosition.under,
+                  onSelected: (action) async {
+                    await state.setActiveEnv(
+                        action == 'none' ? null : action.substring(4));
+                  },
+                  itemBuilder: (context) => [
+                    for (final env in state.environments)
+                      PopupMenuItem(
+                        value: 'env:${env.id}',
+                        child: Text(
+                          env.name,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: env.id == state.activeEnvId
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color: env.id == state.activeEnvId
+                                ? tokens.accentText
+                                : tokens.ink,
+                          ),
+                        ),
+                      ),
+                    if (state.environments.isNotEmpty)
+                      const PopupMenuDivider(),
+                    PopupMenuItem(
+                      value: 'none',
+                      child: Text(
+                        '无环境',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: state.activeEnvId == null
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: state.activeEnvId == null
+                              ? tokens.accentText
+                              : tokens.ink,
+                        ),
                       ),
                     ),
-                    const SizedBox(width: spaceSm - 1),
-                    Text(
-                      envName,
-                      style: TextStyle(
-                          fontSize: textSmall, color: tokens.inkMuted),
-                    ),
-                    Icon(Icons.arrow_drop_down,
-                        size: 16, color: tokens.inkFaint),
                   ],
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: spaceSm + 2),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '{}',
+                            style: TextStyle(
+                              fontFamily: monoFamily,
+                              fontFamilyFallback: cjkMonoFallback,
+                              fontSize: textCaption,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.accentText,
+                            ),
+                          ),
+                          const SizedBox(width: spaceSm - 1),
+                          Text(
+                            envName,
+                            style: TextStyle(
+                                fontSize: textSmall,
+                                color: tokens.inkMuted),
+                          ),
+                          Icon(Icons.arrow_drop_down,
+                              size: 16, color: tokens.inkFaint),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-              ),
+                Container(width: 1, height: 16, color: tokens.hairline),
+                Tooltip(
+                  message: '编辑环境变量',
+                  waitDuration: const Duration(milliseconds: 600),
+                  child: InkWell(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
+                    onTap: () => showEnvManager(context, state),
+                    borderRadius: const BorderRadius.horizontal(
+                        right: Radius.circular(radiusSm - 1)),
+                    child: SizedBox(
+                      width: 30,
+                      height: 30,
+                      child: Icon(Icons.edit_outlined,
+                          size: 14, color: tokens.inkMuted),
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(width: spaceXs),
-          PbIconButton(
-            icon: Icons.edit_outlined,
-            tooltip: '编辑环境变量',
-            onPressed: () => showEnvManager(context, state),
           ),
           const SizedBox(width: spaceSm),
           if (state.sync.conflictIds.isNotEmpty)

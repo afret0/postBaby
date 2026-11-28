@@ -77,9 +77,74 @@ void main() {
     await tester.pumpAndSettle();
     expect(state.activeEnvId, isNull);
 
-    await tester.tap(find.byTooltip('编辑环境变量'));
+    final editButton = find.byTooltip('编辑环境变量');
+    expect(
+        tester.getRect(envSwitcher).right,
+        lessThanOrEqualTo(tester.getRect(editButton).left),
+        reason: '切换左、编辑右');
+    final pill = find
+        .ancestor(of: editButton, matching: find.byType(Container))
+        .first;
+    expect(
+        find.descendant(of: pill, matching: envSwitcher), findsOneWidget,
+        reason: '编辑与切换必须同一边框容器');
+
+    await tester.tap(editButton);
     await tester.pumpAndSettle();
     expect(find.text('新建环境'), findsOneWidget, reason: '编辑按钮应打开环境弹窗');
+
+    await shutdown(state);
+  });
+
+  testWidgets('变量搜索按 KEY+VALUE 过滤，清除恢复，切环境重置', (tester) async {
+    final state = await boot();
+    final aId = state.environments.firstWhere((e) => e.name == 'A').id;
+    await state.saveEnvironmentVars(aId, 'A', [
+      KvEntry(key: 'host', value: 'example.com'),
+      KvEntry(key: 'user_port', value: '10001'),
+    ]);
+    await pumpHome(tester, state);
+    await tester.tap(find.byTooltip('编辑环境变量'));
+    await tester.pumpAndSettle();
+
+    final searchField = find.descendant(
+        of: find.byWidgetPredicate((w) => w is SizedBox && w.width == 240),
+        matching: find.byType(TextField));
+    expect(find.widgetWithText(TextField, 'user_port'), findsOneWidget);
+
+    await tester.enterText(searchField, 'HOST');
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'host'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'user_port'), findsNothing);
+    expect(find.text('匹配 1 条'), findsOneWidget);
+
+    await tester.enterText(searchField, '10001');
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'user_port'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'host'), findsNothing);
+
+    await tester.enterText(searchField, 'zzz');
+    await tester.pumpAndSettle();
+    expect(find.text('无匹配变量'), findsOneWidget);
+    expect(find.text('匹配 0 条'), findsOneWidget);
+
+    final searchBox = find
+        .ancestor(of: searchField, matching: find.byType(Container))
+        .first;
+    await tester.tap(
+        find.descendant(of: searchBox, matching: find.byIcon(Icons.close)));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'user_port'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'host'), findsOneWidget);
+    expect(find.text('匹配 1 条'), findsNothing);
+
+    await tester.enterText(searchField, 'host');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('B'));
+    await tester.pumpAndSettle();
+    expect(
+        tester.widget<TextField>(searchField).controller!.text, isEmpty,
+        reason: '切环境应清空搜索');
 
     await shutdown(state);
   });

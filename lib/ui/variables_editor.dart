@@ -14,6 +14,7 @@ class KvEditor extends StatefulWidget {
     this.valueHint = 'Value',
     this.showDescription = false,
     this.showSecret = false,
+    this.filterQuery = '',
   });
 
   final List<KvEntry> entries;
@@ -23,6 +24,7 @@ class KvEditor extends StatefulWidget {
   final String valueHint;
   final bool showDescription;
   final bool showSecret;
+  final String filterQuery;
 
   @override
   State<KvEditor> createState() => _KvEditorState();
@@ -95,14 +97,33 @@ class _KvEditorState extends State<KvEditor> {
     super.dispose();
   }
 
+  bool _matches(_Row row) {
+    final query = widget.filterQuery.trim().toLowerCase();
+    if (query.isEmpty) {
+      return true;
+    }
+    return row.key.text.toLowerCase().contains(query) ||
+        row.value.text.toLowerCase().contains(query);
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = pbOf(context);
+    final filtering = widget.filterQuery.trim().isNotEmpty;
+    final visible = [
+      for (var i = 0; i < _rows.length; i++)
+        if (_matches(_rows[i]) &&
+            !(filtering &&
+                i == _rows.length - 1 &&
+                _rows[i].key.text.isEmpty &&
+                _rows[i].value.text.isEmpty))
+          i,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _colHeader(tokens),
-        for (var i = 0; i < _rows.length; i++)
+        for (final i in visible)
           DecoratedBox(
             decoration: BoxDecoration(
               border: Border(top: BorderSide(color: tokens.hairline)),
@@ -166,10 +187,11 @@ class _KvEditorState extends State<KvEditor> {
               ],
             ),
           ),
-        if (_rows.isEmpty)
+        if (visible.isEmpty)
           Padding(
             padding: const EdgeInsets.all(spaceMd),
-            child: Text('暂无变量', style: TextStyle(color: tokens.inkFaint)),
+            child: Text(filtering ? '无匹配变量' : '暂无变量',
+                style: TextStyle(color: tokens.inkFaint)),
           ),
       ],
     );
