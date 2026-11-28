@@ -119,7 +119,19 @@ class AppState extends ChangeNotifier {
       requestId = null;
       openRequest = null;
     }
+    final openId = requestId;
+    final keptResult = lastResult;
+    final keptGrpcResult = lastGrpcResult;
+    final keptPrepared = lastPrepared;
     await _loadWorkspace();
+    if (requestId != null && requestId == openId) {
+      lastResult = keptResult;
+      lastGrpcResult = keptGrpcResult;
+      lastPrepared = keptPrepared;
+      if (keptResult != null || keptGrpcResult != null) {
+        developer.log('hit, 同步刷新保留当前响应, requestId: $requestId');
+      }
+    }
     if (requestId != null) {
       final current = requests.where((r) => r.id == requestId).toList();
       if (current.isEmpty) {
