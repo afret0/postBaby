@@ -1,0 +1,450 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+)
+
+type sqlStore struct {
+	db     *sql.DB
+	driver string
+}
+
+func openSQLStore(ctx context.Context, driver, dsn string) (*sqlStore, error) {
+	if driver == "sqlite" {
+		if dsn == "" {
+			dsn = "postbaby.db"
+		}
+		dsn += "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+	}
+	db, err := sql.Open(driver, dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", driver, err)
+	}
+	if err := db.PingContext(ctx); err != nil {
+		return nil, fmt.Errorf("ping %s: %w", driver, err)
+	}
+	s := &sqlStore{db: db, driver: driver}
+	if err := s.migrate(ctx); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *sqlStore) ph(i int) string {
+	if s.driver == "mysql" {
+		return "?"
+	}
+	return fmt.Sprintf("$%d", i)
+}
+
+func (s *sqlStore) blobType() string {
+	if s.driver == "mysql" {
+		return "LONGBLOB"
+	}
+	return "BLOB"
+}
+
+func (s *sqlStore) textType() string {
+	return "TEXT"
+}
+
+func (s *sqlStore) migrate(ctx context.Context) error {
+	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS users (
+			id VARCHAR(64) PRIMARY KEY,
+			username VARCHAR(190) NOT NULL UNIQUE,
+			password_hash VARCHAR(255) NOT NULL,
+			is_admin BIGINT NOT NULL DEFAULT 0,
+			create_at BIGINT NOT NULL
+		)`,
+		`CREATE TABLE IF NOT EXISTS sessions (
+			token VARCHAR(64) PRIMARY KEY,
+			user_id VARCHAR(64) NOT NULL,
+			expire_at BIGINT NOT NULL
+		)`,
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS sync_files (
+			id VARCHAR(160) PRIMARY KEY,
+			user_id VARCHAR(64) NOT NULL,
+			path VARCHAR(500) NOT NULL,
+			content %s NOT NULL,
+			etag VARCHAR(80) NOT NULL,
+			update_at BIGINT NOT NULL
+		)`, s.blobType()),
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS docs (
+			id VARCHAR(64) PRIMARY KEY,
+			user_id VARCHAR(64) NOT NULL,
+			name %s NOT NULL,
+			password VARCHAR(255) NOT NULL,
+			collection %s NOT NULL,
+			update_at BIGINT NOT NULL
+		)`, s.textType(), s.blobType()),
+	}
+	for _, stmt := range stmts {
+		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("migrate: %w", err)
+		}
+	}
+	return nil
+}
+
+func (s *sqlStore) close() error { return s.db.Close() }
+
+func (s *sqlStore) ensureAdmin(ctx context.Context, username, passwordHash string) error {
+	u, err := s.userByName(ctx, username)
+	if err == nil && u != nil {
+		if !u.IsAdmin {
+			_, err = s.db.ExecContext(ctx,
+				"UPDATE users SET is_admin=1 WHERE id="+s.ph(1), u.ID)
+			return err
+		}
+		return nil
+	}
+	if !errors.Is(err, errNotFound) {
+		return err
+	}
+	return s.createUser(ctx, user{
+		ID: newID(), Username: username, PasswordHash: passwordHash,
+		IsAdmin: true, CreateAt: nowMs(),
+	})
+}
+
+func (s *sqlStore) createUser(ctx context.Context, u user) error {
+	_, err := s.db.ExecContext(ctx,
+		fmt.Sprintf("INSERT INTO users (id,username,password_hash,is_admin,create_at) VALUES (%s,%s,%s,%s,%s)",
+			s.ph(1), s.ph(2), s.ph(3), s.ph(4), s.ph(5)),
+		u.ID, u.Username, u.PasswordHash, boolInt(u.IsAdmin), u.CreateAt)
+	return err
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func (s *sqlStore) scanUser(row *sql.Row) (*user, error) {
+	var u user
+	var isAdmin int
+	err := row.Scan(&u.ID, &u.Username, &u.PasswordHash, &isAdmin, &u.CreateAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	u.IsAdmin = isAdmin != 0
+	return &u, nil
+}
+
+func (s *sqlStore) userByName(ctx context.Context, username string) (*user, error) {
+	return s.scanUser(s.db.QueryRowContext(ctx,
+		"SELECT id,username,password_hash,is_admin,create_at FROM users WHERE username="+s.ph(1), username))
+}
+
+func (s *sqlStore) userByID(ctx context.Context, id string) (*user, error) {
+	return s.scanUser(s.db.QueryRowContext(ctx,
+		"SELECT id,username,password_hash,is_admin,create_at FROM users WHERE id="+s.ph(1), id))
+}
+
+func (s *sqlStore) listUsers(ctx context.Context, offset, limit int64) ([]user, error) {
+	rows, err := s.db.QueryContext(ctx,
+		fmt.Sprintf("SELECT id,username,password_hash,is_admin,create_at FROM users ORDER BY create_at LIMIT %s OFFSET %s", s.ph(1), s.ph(2)),
+		limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []user
+	for rows.Next() {
+		var u user
+		var isAdmin int
+		if err := rows.Scan(&u.ID, &u.Username, &u.PasswordHash, &isAdmin, &u.CreateAt); err != nil {
+			return nil, err
+		}
+		u.IsAdmin = isAdmin != 0
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+func (s *sqlStore) deleteUser(ctx context.Context, id string) error {
+	for _, stmt := range []string{
+		"DELETE FROM sessions WHERE user_id=" + s.ph(1),
+		"DELETE FROM sync_files WHERE user_id=" + s.ph(1),
+		"DELETE FROM docs WHERE user_id=" + s.ph(1),
+		"DELETE FROM users WHERE id=" + s.ph(1),
+	} {
+		if _, err := s.db.ExecContext(ctx, stmt, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *sqlStore) setPassword(ctx context.Context, id, passwordHash string) error {
+	_, err := s.db.ExecContext(ctx,
+		"UPDATE users SET password_hash="+s.ph(1)+" WHERE id="+s.ph(2), passwordHash, id)
+	return err
+}
+
+func (s *sqlStore) createSession(ctx context.Context, sess session) error {
+	_, err := s.db.ExecContext(ctx,
+		fmt.Sprintf("INSERT INTO sessions (token,user_id,expire_at) VALUES (%s,%s,%s)", s.ph(1), s.ph(2), s.ph(3)),
+		sess.Token, sess.UserID, sess.ExpireAt)
+	return err
+}
+
+func (s *sqlStore) sessionByToken(ctx context.Context, token string) (*session, error) {
+	var sess session
+	err := s.db.QueryRowContext(ctx,
+		"SELECT token,user_id,expire_at FROM sessions WHERE token="+s.ph(1), token).
+		Scan(&sess.Token, &sess.UserID, &sess.ExpireAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &sess, nil
+}
+
+func (s *sqlStore) deleteSession(ctx context.Context, token string) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE token="+s.ph(1), token)
+	return err
+}
+
+func fileKey(userID, path string) string { return userID + "/" + path }
+
+func (s *sqlStore) getFile(ctx context.Context, userID, path string) (*syncFile, error) {
+	var f syncFile
+	err := s.db.QueryRowContext(ctx,
+		fmt.Sprintf("SELECT id,user_id,path,content,etag,update_at FROM sync_files WHERE user_id=%s AND path=%s", s.ph(1), s.ph(2)),
+		userID, path).Scan(&f.Key, &f.UserID, &f.Path, &f.Content, &f.Etag, &f.UpdateAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &f, nil
+}
+
+func (s *sqlStore) putFile(ctx context.Context, f syncFile) error {
+	f.Key = fileKey(f.UserID, f.Path)
+	_, err := s.getFile(ctx, f.UserID, f.Path)
+	if errors.Is(err, errNotFound) {
+		_, err = s.db.ExecContext(ctx,
+			fmt.Sprintf("INSERT INTO sync_files (id,user_id,path,content,etag,update_at) VALUES (%s,%s,%s,%s,%s,%s)",
+				s.ph(1), s.ph(2), s.ph(3), s.ph(4), s.ph(5), s.ph(6)),
+			f.Key, f.UserID, f.Path, f.Content, f.Etag, f.UpdateAt)
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx,
+		fmt.Sprintf("UPDATE sync_files SET content=%s,etag=%s,update_at=%s WHERE user_id=%s AND path=%s",
+			s.ph(1), s.ph(2), s.ph(3), s.ph(4), s.ph(5)),
+		f.Content, f.Etag, f.UpdateAt, f.UserID, f.Path)
+	return err
+}
+
+func (s *sqlStore) deleteFile(ctx context.Context, userID, path string) error {
+	_, err := s.db.ExecContext(ctx,
+		fmt.Sprintf("DELETE FROM sync_files WHERE user_id=%s AND path=%s", s.ph(1), s.ph(2)), userID, path)
+	return err
+}
+
+func (s *sqlStore) listFiles(ctx context.Context, userID string) ([]syncFile, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT id,user_id,path,content,etag,update_at FROM sync_files WHERE user_id="+s.ph(1), userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []syncFile
+	for rows.Next() {
+		var f syncFile
+		if err := rows.Scan(&f.Key, &f.UserID, &f.Path, &f.Content, &f.Etag, &f.UpdateAt); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+func (s *sqlStore) upsertDoc(ctx context.Context, d publishDoc) error {
+	_, err := s.getDoc(ctx, d.ID)
+	if errors.Is(err, errNotFound) {
+		_, err = s.db.ExecContext(ctx,
+			fmt.Sprintf("INSERT INTO docs (id,user_id,name,password,collection,update_at) VALUES (%s,%s,%s,%s,%s,%s)",
+				s.ph(1), s.ph(2), s.ph(3), s.ph(4), s.ph(5), s.ph(6)),
+			d.ID, d.UserID, d.Name, d.Password, d.Collection, d.UpdateAt)
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx,
+		fmt.Sprintf("UPDATE docs SET name=%s,password=%s,collection=%s,update_at=%s WHERE id=%s AND user_id=%s",
+			s.ph(1), s.ph(2), s.ph(3), s.ph(4), s.ph(5), s.ph(6)),
+		d.Name, d.Password, d.Collection, d.UpdateAt, d.ID, d.UserID)
+	return err
+}
+
+func (s *sqlStore) getDoc(ctx context.Context, id string) (*publishDoc, error) {
+	var d publishDoc
+	err := s.db.QueryRowContext(ctx,
+		"SELECT id,user_id,name,password,collection,update_at FROM docs WHERE id="+s.ph(1), id).
+		Scan(&d.ID, &d.UserID, &d.Name, &d.Password, &d.Collection, &d.UpdateAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
+func (s *sqlStore) deleteDoc(ctx context.Context, userID, id string) error {
+	_, err := s.db.ExecContext(ctx,
+		fmt.Sprintf("DELETE FROM docs WHERE id=%s AND user_id=%s", s.ph(1), s.ph(2)), id, userID)
+	return err
+}
+
+func (s *sqlStore) listDocs(ctx context.Context, userID string) ([]publishDoc, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT id,user_id,name,password,collection,update_at FROM docs WHERE user_id="+s.ph(1)+" ORDER BY update_at DESC", userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []publishDoc
+	for rows.Next() {
+		var d publishDoc
+		if err := rows.Scan(&d.ID, &d.UserID, &d.Name, &d.Password, &d.Collection, &d.UpdateAt); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *sqlStore) exportAll(ctx context.Context) (map[string][]json.RawMessage, error) {
+	out := map[string][]json.RawMessage{}
+	users, err := s.queryRaw(ctx, "SELECT id,username,password_hash,is_admin,create_at FROM users",
+		func(rows *sql.Rows) (any, error) {
+			var u user
+			var isAdmin int
+			if err := rows.Scan(&u.ID, &u.Username, &u.PasswordHash, &isAdmin, &u.CreateAt); err != nil {
+				return nil, err
+			}
+			u.IsAdmin = isAdmin != 0
+			return u, nil
+		})
+	if err != nil {
+		return nil, err
+	}
+	out["users"] = users
+	sessions, err := s.queryRaw(ctx, "SELECT token,user_id,expire_at FROM sessions",
+		func(rows *sql.Rows) (any, error) {
+			var sess session
+			err := rows.Scan(&sess.Token, &sess.UserID, &sess.ExpireAt)
+			return sess, err
+		})
+	if err != nil {
+		return nil, err
+	}
+	out["sessions"] = sessions
+	files, err := s.queryRaw(ctx, "SELECT id,user_id,path,content,etag,update_at FROM sync_files",
+		func(rows *sql.Rows) (any, error) {
+			var f syncFile
+			err := rows.Scan(&f.Key, &f.UserID, &f.Path, &f.Content, &f.Etag, &f.UpdateAt)
+			return f, err
+		})
+	if err != nil {
+		return nil, err
+	}
+	out["sync_files"] = files
+	docs, err := s.queryRaw(ctx, "SELECT id,user_id,name,password,collection,update_at FROM docs",
+		func(rows *sql.Rows) (any, error) {
+			var d publishDoc
+			err := rows.Scan(&d.ID, &d.UserID, &d.Name, &d.Password, &d.Collection, &d.UpdateAt)
+			return d, err
+		})
+	if err != nil {
+		return nil, err
+	}
+	out["docs"] = docs
+	return out, nil
+}
+
+func (s *sqlStore) queryRaw(ctx context.Context, query string, scan func(*sql.Rows) (any, error)) ([]json.RawMessage, error) {
+	rows, err := s.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []json.RawMessage
+	for rows.Next() {
+		item, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		raw, err := json.Marshal(item)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, raw)
+	}
+	return out, rows.Err()
+}
+
+func (s *sqlStore) importAll(ctx context.Context, data map[string][]json.RawMessage) error {
+	for _, raw := range data["users"] {
+		var u user
+		if err := json.Unmarshal(raw, &u); err != nil {
+			return err
+		}
+		if _, err := s.userByID(ctx, u.ID); errors.Is(err, errNotFound) {
+			if err := s.createUser(ctx, u); err != nil {
+				return err
+			}
+		}
+	}
+	for _, raw := range data["sessions"] {
+		var sess session
+		if err := json.Unmarshal(raw, &sess); err != nil {
+			return err
+		}
+		if _, err := s.sessionByToken(ctx, sess.Token); errors.Is(err, errNotFound) {
+			if err := s.createSession(ctx, sess); err != nil {
+				return err
+			}
+		}
+	}
+	for _, raw := range data["sync_files"] {
+		var f syncFile
+		if err := json.Unmarshal(raw, &f); err != nil {
+			return err
+		}
+		if err := s.putFile(ctx, f); err != nil {
+			return err
+		}
+	}
+	for _, raw := range data["docs"] {
+		var d publishDoc
+		if err := json.Unmarshal(raw, &d); err != nil {
+			return err
+		}
+		if err := s.upsertDoc(ctx, d); err != nil {
+			return err
+		}
+	}
+	return nil
+}

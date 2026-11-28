@@ -1,0 +1,306 @@
+package main
+
+import (
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"strings"
+)
+
+func normalizeKV(items []kvItem) []kvItem {
+	if items == nil {
+		return []kvItem{}
+	}
+	out := make([]kvItem, 0, len(items))
+	for _, item := range items {
+		enabled := true
+		if item.Enabled != nil {
+			enabled = *item.Enabled
+		}
+		out = append(out, kvItem{
+			Key: item.Key, Value: item.Value,
+			Enabled: &enabled, Description: item.Description,
+		})
+	}
+	return out
+}
+
+func (s *apiServer) handleManageRequest(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID             string   `json:"id"`
+		CollectionID   string   `json:"collectionId"`
+		CollectionName string   `json:"collectionName"`
+		WorkspaceID    string   `json:"workspaceId"`
+		WorkspaceName  string   `json:"workspaceName"`
+		Name           string   `json:"name"`
+		Method         string   `json:"method"`
+		URL            string   `json:"url"`
+		Headers        []kvItem `json:"headers"`
+		Params         []kvItem `json:"params"`
+		BodyMode       string   `json:"bodyMode"`
+		Body           string   `json:"body"`
+		Description    string   `json:"description"`
+	}
+	if err := readJSON(r, &body, int64(s.cfg.MaxBodyMB)<<20); err != nil || body.Name == "" {
+		writeErr(w, http.StatusBadRequest, "name required")
+		return
+	}
+	m, err := s.loadManifest(r)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "load manifest failed")
+		return
+	}
+	collectionID := body.CollectionID
+	if collectionID == "" && body.CollectionName != "" {
+		workspaceID := body.WorkspaceID
+		if workspaceID == "" && body.WorkspaceName != "" {
+			for _, ws := range m.Workspaces {
+				if ws.Name == body.WorkspaceName {
+					workspaceID = ws.ID
+					break
+				}
+			}
+			if workspaceID == "" {
+				workspaceID = newID()
+				m.Workspaces = append(m.Workspaces, mWorkspace{
+					ID: workspaceID, Name: body.WorkspaceName,
+					CreateAt: nowMs(), UpdateAt: nowMs(),
+					DeviceID: "server", DeviceName: "manage-api",
+				})
+				m.dropTombstone(workspaceID)
+			}
+		}
+		if workspaceID == "" {
+			writeErr(w, http.StatusBadRequest, "collectionId or (collectionName + workspaceId/workspaceName) required")
+			return
+		}
+		for _, c := range m.Collections {
+			if c.WorkspaceID == workspaceID && c.Name == body.CollectionName {
+				collectionID = c.ID
+				break
+			}
+		}
+		if collectionID == "" {
+			collectionID = newID()
+			m.Collections = append(m.Collections, mCollection{
+				ID: collectionID, WorkspaceID: workspaceID, Name: body.CollectionName,
+				CreateAt: nowMs(), UpdateAt: nowMs(),
+				DeviceID: "server", DeviceName: "manage-api",
+			})
+			m.dropTombstone(collectionID)
+			slog.Info("hit, 按名称自动创建集合", "name", body.CollectionName, "id", collectionID)
+		}
+	}
+	if collectionID == "" {
+		writeErr(w, http.StatusBadRequest, "collectionId or collectionName required")
+		return
+	}
+	now := nowMs()
+	id := body.ID
+	if id == "" {
+		for _, req := range m.Requests {
+			if req.CollectionID == collectionID && req.Name == body.Name {
+				id = req.ID
+				break
+			}
+		}
+	}
+	if id == "" {
+		id = newID()
+	}
+	method := strings.ToUpper(strings.TrimSpace(body.Method))
+	if method == "" {
+		method = "GET"
+	}
+	bodyMode := body.BodyMode
+	if bodyMode == "" {
+		bodyMode = "none"
+	}
+	switch bodyMode {
+	case "none", "json", "raw", "urlencoded", "formdata", "grpc":
+	default:
+		writeErr(w, http.StatusBadRequest, "bodyMode must be none|json|raw|urlencoded|formdata|grpc")
+		return
+	}
+	found := false
+	for i := range m.Requests {
+		if m.Requests[i].ID == id {
+			m.Requests[i].CollectionID = collectionID
+			m.Requests[i].Name = body.Name
+			m.Requests[i].Method = method
+			m.Requests[i].URL = body.URL
+			m.Requests[i].UpdateAt = now
+			m.Requests[i].DeviceID = "server"
+			m.Requests[i].DeviceName = "manage-api"
+			found = true
+			break
+		}
+	}
+	if !found {
+		m.Requests = append(m.Requests, mRequest{
+			ID: id, CollectionID: collectionID, Name: body.Name,
+			Method: method, URL: body.URL, CreateAt: now, UpdateAt: now,
+			DeviceID: "server", DeviceName: "manage-api",
+		})
+	}
+	m.dropTombstone(id)
+	payload := requestPayload{
+		Headers:     normalizeKV(body.Headers),
+		Params:      normalizeKV(body.Params),
+		BodyMode:    bodyMode,
+		Body:        body.Body,
+		Description: body.Description,
+	}
+	payloadRaw, err := json.Marshal(payload)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "encode payload failed")
+		return
+	}
+	if err := s.st.putFile(r.Context(), syncFile{
+		UserID: s.currentUser(r).ID, Path: "requests/" + id + ".json",
+		Content: payloadRaw, Etag: etagOf(payloadRaw), UpdateAt: now,
+	}); err != nil {
+		slog.Error("fail, 请求 payload 写入失败", "id", id, "err", err)
+		writeErr(w, http.StatusInternalServerError, "save payload failed")
+		return
+	}
+	if err := s.saveManifest(r, m); err != nil {
+		slog.Error("fail, 请求元数据保存失败", "id", id, "err", err)
+		writeErr(w, http.StatusInternalServerError, "save failed")
+		return
+	}
+	slog.Info("done, 管理接口写入请求", "id", id, "name", body.Name, "method", method, "created", !found)
+	writeJSON(w, http.StatusOK, map[string]any{"id": id, "collectionId": collectionID, "created": !found})
+}
+
+func (s *apiServer) handleManageDelete(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Kind string `json:"kind"`
+		ID   string `json:"id"`
+	}
+	if err := readJSON(r, &body, 1<<16); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid json body")
+		return
+	}
+	switch body.Kind {
+	case "workspace", "collection", "request", "environment", "globals":
+	default:
+		writeErr(w, http.StatusBadRequest, "kind must be workspace|collection|request|environment|globals")
+		return
+	}
+	if body.ID == "" {
+		writeErr(w, http.StatusBadRequest, "id required")
+		return
+	}
+	m, err := s.loadManifest(r)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "load manifest failed")
+		return
+	}
+	now := nowMs()
+	removeIDs := map[string]bool{body.ID: true}
+	kindByID := map[string]string{body.ID: body.Kind}
+	switch body.Kind {
+	case "workspace":
+		var kept []mWorkspace
+		for _, ws := range m.Workspaces {
+			if ws.ID == body.ID {
+				continue
+			}
+			kept = append(kept, ws)
+		}
+		m.Workspaces = kept
+		var keptCols []mCollection
+		for _, c := range m.Collections {
+			if c.WorkspaceID == body.ID {
+				removeIDs[c.ID] = true
+				kindByID[c.ID] = "collection"
+				continue
+			}
+			keptCols = append(keptCols, c)
+		}
+		m.Collections = keptCols
+		var keptEnvs []json.RawMessage
+		for _, raw := range m.Environments {
+			var probe struct {
+				ID          string `json:"id"`
+				WorkspaceID string `json:"workspaceId"`
+			}
+			_ = json.Unmarshal(raw, &probe)
+			if probe.WorkspaceID == body.ID {
+				removeIDs[probe.ID] = true
+				kindByID[probe.ID] = "environment"
+				continue
+			}
+			keptEnvs = append(keptEnvs, raw)
+		}
+		m.Environments = keptEnvs
+	case "collection":
+		var kept []mCollection
+		for _, c := range m.Collections {
+			if c.ID != body.ID {
+				kept = append(kept, c)
+			}
+		}
+		m.Collections = kept
+	}
+	var keptReqs []mRequest
+	for _, req := range m.Requests {
+		if removeIDs[req.ID] || (body.Kind == "collection" && req.CollectionID == body.ID) {
+			removeIDs[req.ID] = true
+			kindByID[req.ID] = "request"
+			if err := s.st.deleteFile(r.Context(), s.currentUser(r).ID, "requests/"+req.ID+".json"); err != nil {
+				slog.Error("fail, 删除请求 payload 失败", "id", req.ID, "err", err)
+			}
+			continue
+		}
+		keptReqs = append(keptReqs, req)
+	}
+	m.Requests = keptReqs
+	if body.Kind == "environment" {
+		var kept []json.RawMessage
+		for _, raw := range m.Environments {
+			var probe struct {
+				ID string `json:"id"`
+			}
+			_ = json.Unmarshal(raw, &probe)
+			if probe.ID != body.ID {
+				kept = append(kept, raw)
+			}
+		}
+		m.Environments = kept
+	}
+	if body.Kind == "globals" {
+		var kept []json.RawMessage
+		for _, raw := range m.Globals {
+			var probe struct {
+				ID string `json:"id"`
+			}
+			_ = json.Unmarshal(raw, &probe)
+			if probe.ID != body.ID {
+				kept = append(kept, raw)
+			}
+		}
+		m.Globals = kept
+	}
+	for id := range removeIDs {
+		kind := kindByID[id]
+		replaced := false
+		for i := range m.Tombstones {
+			if m.Tombstones[i].ID == id {
+				m.Tombstones[i].DeletedAt = now
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			m.Tombstones = append(m.Tombstones, mTombstone{ID: id, Kind: kind, DeletedAt: now})
+		}
+	}
+	if err := s.saveManifest(r, m); err != nil {
+		writeErr(w, http.StatusInternalServerError, "save failed")
+		return
+	}
+	slog.Info("done, 管理接口删除记录", "kind", body.Kind, "id", body.ID, "removedCount", len(removeIDs))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "removedCount": len(removeIDs)})
+}

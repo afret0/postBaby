@@ -1,0 +1,651 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:developer' as developer;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show ThemeMode;
+
+import '../data/app_db.dart';
+import '../grpc/grpc_runner.dart';
+import '../grpc/proto_schema.dart';
+import '../grpc/proto_set.dart';
+import '../grpc/reflection_client.dart';
+import '../http/request_runner.dart';
+import '../http/variable_resolver.dart';
+import '../postman/postman_codec.dart';
+import '../sync/sync_engine.dart';
+
+class AppState extends ChangeNotifier {
+  AppState(this.db, this.sync) {
+    sync.addListener(_onSyncChanged);
+  }
+
+  final AppDb db;
+  final SyncEngine sync;
+  final RequestRunner runner = RequestRunner();
+  final GrpcRunner grpcRunner = GrpcRunner();
+
+  List<Workspace> workspaces = [];
+  List<Collection> collections = [];
+  List<Request> requests = [];
+  List<Environment> environments = [];
+  List<KvEntry> globals = [];
+
+  String? workspaceId;
+  String? collectionId;
+  String? requestId;
+  String? activeEnvId;
+  Request? openRequest;
+  HttpResult? lastResult;
+  GrpcResult? lastGrpcResult;
+  PreparedRequest? lastPrepared;
+  bool sending = false;
+  bool _cancelRequested = false;
+  ThemeMode themeMode = ThemeMode.system;
+  String? toast;
+
+  Timer? _saveTimer;
+  Timer? _toastTimer;
+  bool _initialized = false;
+
+  Future<void> init() async {
+    final mode = await db.setting(AppDb.themeModeKey);
+    themeMode = switch (mode) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
+    workspaces = await db.workspacesOrdered();
+    if (workspaces.isEmpty) {
+      final id = await db.createWorkspace('My Workspace');
+      await db.createCollection(id, 'Sample Collection');
+      workspaces = await db.workspacesOrdered();
+      developer.log('hit, 首次启动创建默认工作空间与集合');
+    }
+    final remembered = await db.setting(AppDb.lastWorkspaceKey);
+    workspaceId = workspaces.any((w) => w.id == remembered)
+        ? remembered
+        : workspaces.first.id;
+    await _loadWorkspace();
+    _initialized = true;
+    notifyListeners();
+    developer.log(
+        'done, 应用状态就绪, workspaces: ${workspaces.length}, workspaceId: $workspaceId');
+    unawaited(sync.requestSync('startup'));
+  }
+
+  void _onSyncChanged() {
+    if (!sync.syncing) {
+      unawaited(refreshAfterSync());
+    }
+  }
+
+  Future<void> refreshAfterSync() async {
+    if (!_initialized) {
+      return;
+    }
+    workspaces = await db.workspacesOrdered();
+    if (workspaceId == null ||
+        !workspaces.any((w) => w.id == workspaceId)) {
+      workspaceId = workspaces.isEmpty ? null : workspaces.first.id;
+      collectionId = null;
+      requestId = null;
+      openRequest = null;
+    }
+    await _loadWorkspace();
+    if (requestId != null) {
+      final current = requests.where((r) => r.id == requestId).toList();
+      if (current.isEmpty) {
+        requestId = null;
+        openRequest = null;
+      } else if (openRequest != null &&
+          current.first.updateAt != openRequest!.updateAt) {
+        openRequest = current.first;
+        developer.log(
+            'hit, 打开中的请求被同步更新已刷新, requestId: $requestId');
+      }
+    }
+    notifyListeners();
+  }
+
+  Future<void> _loadWorkspace() async {
+    final id = workspaceId;
+    if (id == null) {
+      collections = [];
+      requests = [];
+      environments = [];
+      return;
+    }
+    collections = await db.collectionsOf(id);
+    requests = [
+      for (final collection in collections)
+        ...await db.requestsOf(collection.id),
+    ];
+    environments = await db.environmentsOf(id);
+    globals = await db.globalVars();
+    final rememberedEnv =
+        await db.setting('${AppDb.activeEnvKeyPrefix}$id');
+    activeEnvId = environments.any((e) => e.id == rememberedEnv)
+        ? rememberedEnv
+        : null;
+    final rememberedRequest =
+        await db.setting('${AppDb.lastRequestKeyPrefix}$id');
+    if (requests.any((r) => r.id == rememberedRequest)) {
+      collectionId =
+          requests.firstWhere((r) => r.id == rememberedRequest).collectionId;
+      requestId = rememberedRequest;
+      openRequest = requests.firstWhere((r) => r.id == rememberedRequest);
+    } else {
+      collectionId = collections.isEmpty ? null : collections.first.id;
+      requestId = null;
+      openRequest = null;
+    }
+    lastResult = null;
+    lastPrepared = null;
+  }
+
+  Future<void> selectWorkspace(String id) async {
+    if (workspaceId == id) {
+      return;
+    }
+    await flushPendingSave();
+    workspaceId = id;
+    await db.setSetting(AppDb.lastWorkspaceKey, id);
+    await _loadWorkspace();
+    notifyListeners();
+    developer.log('done, 切换工作空间, workspaceId: $id');
+  }
+
+  void selectRequest(String id) {
+    final target = requests.where((r) => r.id == id).toList();
+    if (target.isEmpty) {
+      return;
+    }
+    flushPendingSave();
+    collectionId = target.first.collectionId;
+    requestId = id;
+    openRequest = target.first;
+    lastResult = null;
+    lastPrepared = null;
+    final ws = workspaceId;
+    if (ws != null) {
+      unawaited(
+          db.setSetting('${AppDb.lastRequestKeyPrefix}$ws', id));
+    }
+    notifyListeners();
+  }
+
+  void updateOpenRequest(Request next) {
+    openRequest = next;
+    final index = requests.indexWhere((r) => r.id == next.id);
+    if (index >= 0) {
+      requests[index] = next;
+    }
+    _saveTimer?.cancel();
+    _saveTimer = Timer(const Duration(milliseconds: 500), () async {
+      await saveOpenRequestNow();
+    });
+    notifyListeners();
+  }
+
+  Future<void> saveOpenRequestNow() async {
+    _saveTimer?.cancel();
+    final current = openRequest;
+    if (current == null) {
+      return;
+    }
+    final stored = current.copyWith(updateAt: db.clock());
+    openRequest = stored;
+    final index = requests.indexWhere((r) => r.id == stored.id);
+    if (index >= 0) {
+      requests[index] = stored;
+    }
+    await db.saveRequest(stored);
+    notifyListeners();
+    unawaited(sync.requestSync('requestSaved'));
+  }
+
+  Future<void> flushPendingSave() async {
+    if (_saveTimer?.isActive ?? false) {
+      await saveOpenRequestNow();
+    }
+  }
+
+  Future<void> createWorkspace(String name) async {
+    final id = await db.createWorkspace(name);
+    await db.createCollection(id, 'New Collection');
+    workspaces = await db.workspacesOrdered();
+    await selectWorkspace(id);
+    unawaited(sync.requestSync('workspaceCreated'));
+  }
+
+  Future<void> renameWorkspace(String id, String name) async {
+    await db.renameWorkspace(id, name);
+    workspaces = await db.workspacesOrdered();
+    notifyListeners();
+    unawaited(sync.requestSync('workspaceRenamed'));
+  }
+
+  Future<void> deleteWorkspace(String id) async {
+    await db.deleteWorkspace(id);
+    workspaces = await db.workspacesOrdered();
+    if (workspaceId == id) {
+      workspaceId = workspaces.isEmpty ? null : workspaces.first.id;
+      await _loadWorkspace();
+    }
+    notifyListeners();
+    unawaited(sync.requestSync('workspaceDeleted'));
+  }
+
+  Future<void> createCollection(String name) async {
+    final ws = workspaceId;
+    if (ws == null) {
+      return;
+    }
+    final id = await db.createCollection(ws, name);
+    collections = await db.collectionsOf(ws);
+    collectionId = id;
+    notifyListeners();
+    unawaited(sync.requestSync('collectionCreated'));
+  }
+
+  Future<void> renameCollection(String id, String name) async {
+    final existing = collections.where((c) => c.id == id).toList();
+    await db.updateCollectionMeta(
+        id, name, existing.isEmpty ? '' : existing.first.description);
+    final ws = workspaceId;
+    if (ws != null) {
+      collections = await db.collectionsOf(ws);
+    }
+    notifyListeners();
+    unawaited(sync.requestSync('collectionRenamed'));
+  }
+
+  Future<void> deleteCollection(String id) async {
+    await db.deleteCollection(id);
+    final ws = workspaceId;
+    if (ws != null) {
+      collections = await db.collectionsOf(ws);
+      requests = [
+        for (final collection in collections)
+          ...await db.requestsOf(collection.id),
+      ];
+    }
+    if (collectionId == id) {
+      collectionId = collections.isEmpty ? null : collections.first.id;
+    }
+    if (requestId != null && !requests.any((r) => r.id == requestId)) {
+      requestId = null;
+      openRequest = null;
+    }
+    notifyListeners();
+    unawaited(sync.requestSync('collectionDeleted'));
+  }
+
+  Future<void> createRequest(String collectionId, {String name = 'New Request'}) async {
+    final id = await db.createRequest(collectionId, name: name);
+    final ws = workspaceId;
+    if (ws != null) {
+      requests = [
+        for (final collection in collections)
+          ...await db.requestsOf(collection.id),
+      ];
+    }
+    selectRequest(id);
+    unawaited(sync.requestSync('requestCreated'));
+  }
+
+  Future<void> deleteRequest(String id) async {
+    await db.deleteRequest(id);
+    requests.removeWhere((r) => r.id == id);
+    if (requestId == id) {
+      requestId = null;
+      openRequest = null;
+      lastResult = null;
+    }
+    notifyListeners();
+    unawaited(sync.requestSync('requestDeleted'));
+  }
+
+  Future<void> duplicateRequest(String id) async {
+    final source = requests.where((r) => r.id == id).toList();
+    if (source.isEmpty) {
+      return;
+    }
+    final newId = await db.createRequest(source.first.collectionId,
+        name: '${source.first.name} Copy');
+    final stored = await db.requestsOf(source.first.collectionId);
+    final created = stored.where((r) => r.id == newId).first;
+    await db.saveRequest(created.copyWith(
+      method: source.first.method,
+      url: source.first.url,
+      headers: source.first.headers,
+      params: source.first.params,
+      bodyMode: source.first.bodyMode,
+      body: source.first.body,
+      description: source.first.description,
+      updateAt: db.clock(),
+    ));
+    final ws = workspaceId;
+    if (ws != null) {
+      requests = [
+        for (final collection in collections)
+          ...await db.requestsOf(collection.id),
+      ];
+    }
+    selectRequest(newId);
+    unawaited(sync.requestSync('requestDuplicated'));
+  }
+
+  Future<void> setActiveEnv(String? id) async {
+    activeEnvId = id;
+    final ws = workspaceId;
+    if (ws != null) {
+      await db.setSetting('${AppDb.activeEnvKeyPrefix}$ws', id ?? '');
+    }
+    notifyListeners();
+    developer.log('done, 切换激活环境, activeEnvId: ${id ?? '无'}');
+  }
+
+  Future<void> createEnvironment(String name) async {
+    final ws = workspaceId;
+    if (ws == null) {
+      return;
+    }
+    await db.createEnvironment(ws, name);
+    environments = await db.environmentsOf(ws);
+    notifyListeners();
+    unawaited(sync.requestSync('environmentCreated'));
+  }
+
+  Future<void> saveEnvironmentVars(
+      String id, String name, List<KvEntry> vars) async {
+    await db.saveEnvironment(id, name, vars);
+    final ws = workspaceId;
+    if (ws != null) {
+      environments = await db.environmentsOf(ws);
+    }
+    notifyListeners();
+    unawaited(sync.requestSync('environmentSaved'));
+  }
+
+  Future<void> deleteEnvironment(String id) async {
+    await db.deleteEnvironment(id);
+    final ws = workspaceId;
+    if (ws != null) {
+      environments = await db.environmentsOf(ws);
+    }
+    if (activeEnvId == id) {
+      await setActiveEnv(null);
+    }
+    notifyListeners();
+    unawaited(sync.requestSync('environmentDeleted'));
+  }
+
+  Future<void> saveGlobals(List<KvEntry> vars) async {
+    await db.saveGlobalVars(vars);
+    globals = vars;
+    notifyListeners();
+    unawaited(sync.requestSync('globalsSaved'));
+  }
+
+  Map<String, String> effectiveVars() {
+    final vars = <String, String>{};
+    for (final entry in globals) {
+      if (entry.enabled && entry.key.isNotEmpty) {
+        vars[entry.key] = entry.value;
+      }
+    }
+    final env = environments.where((e) => e.id == activeEnvId).toList();
+    if (env.isNotEmpty) {
+      for (final entry in KvEntry.listFromJson(env.first.vars)) {
+        if (entry.enabled && entry.key.isNotEmpty) {
+          vars[entry.key] = entry.value;
+        }
+      }
+    }
+    return vars;
+  }
+
+  Future<void> send() async {
+    final current = openRequest;
+    if (current == null || sending) {
+      return;
+    }
+    await saveOpenRequestNow();
+    if (current.method == 'GRPC') {
+      await _sendGrpc(current);
+      return;
+    }
+    sending = true;
+    _cancelRequested = false;
+    lastResult = null;
+    lastGrpcResult = null;
+    notifyListeners();
+    final timeoutSec = int.tryParse(await db.setting(
+            AppDb.requestTimeoutSecKey,
+            fallback: '${AppDb.defaultRequestTimeoutSec}')) ??
+        AppDb.defaultRequestTimeoutSec;
+    final followRedirects =
+        await db.setting(AppDb.followRedirectsKey, fallback: 'true') !=
+            'false';
+    final prepared = RequestRunner.prepare(
+      method: current.method,
+      url: current.url,
+      headers: _kvMaps(current.headers),
+      params: _kvMaps(current.params),
+      bodyMode: current.bodyMode,
+      body: current.body,
+      vars: effectiveVars(),
+    );
+    lastPrepared = prepared;
+    if (prepared.unresolved.isNotEmpty) {
+      showToast('未定义变量: ${prepared.unresolved.join(', ')}');
+    }
+    final result = await runner.run(prepared,
+        timeoutSec: timeoutSec,
+        followRedirects: followRedirects,
+        isCancelled: () => _cancelRequested);
+    lastResult = result;
+    sending = false;
+    notifyListeners();
+  }
+
+  Future<void> _sendGrpc(Request current) async {
+    sending = true;
+    _cancelRequested = false;
+    lastResult = null;
+    lastGrpcResult = null;
+    notifyListeners();
+    final timeoutSec = int.tryParse(await db.setting(
+            AppDb.requestTimeoutSecKey,
+            fallback: '${AppDb.defaultRequestTimeoutSec}')) ??
+        AppDb.defaultRequestTimeoutSec;
+    final vars = effectiveVars();
+    final resolver = VarResolver(vars);
+    final stored = GrpcCallConfig.fromRequestBody(current.body);
+    final targetRaw =
+        current.url.trim().isNotEmpty ? current.url : stored.target;
+    final targetResolved = resolver.resolve(targetRaw);
+    final messageResolved = resolver.resolve(stored.messageJson);
+    final unresolved = {
+      ...targetResolved.unresolved,
+      ...messageResolved.unresolved,
+    };
+    if (unresolved.isNotEmpty) {
+      showToast('未定义变量: ${unresolved.join(', ')}');
+    }
+    final config = GrpcCallConfig(
+      target: targetResolved.text,
+      service: stored.service,
+      method: stored.method,
+      inputType: stored.inputType,
+      outputType: stored.outputType,
+      messageJson: messageResolved.text,
+      clientStreaming: stored.clientStreaming,
+      serverStreaming: stored.serverStreaming,
+      schemaSource: stored.schemaSource,
+    );
+    final metadata = <String, String>{};
+    for (final entry in KvEntry.listFromJson(current.headers)) {
+      if (entry.enabled && entry.key.isNotEmpty) {
+        metadata[entry.key.toLowerCase()] = resolver.resolve(entry.value).text;
+      }
+    }
+    if (config.service.isNotEmpty && config.target.trim().isNotEmpty) {
+      ProtoSchema? schema;
+      try {
+        if (config.schemaSource == 'reflection') {
+          schema = await reflectSchema(config.target,
+              timeout: Duration(seconds: timeoutSec));
+        } else if (workspaceId != null) {
+          schema = await ProtoSetStore.parseWorkspaceSchema(db, workspaceId!);
+        }
+      } catch (e) {
+        developer.log('fail, gRPC schema 获取失败, source: ${config.schemaSource}, err: $e');
+        lastGrpcResult = GrpcResult(
+          ok: false,
+          error: 'schema load failed: $e',
+        );
+        sending = false;
+        notifyListeners();
+        return;
+      }
+      lastGrpcResult = await grpcRunner.run(
+        config,
+        schema,
+        metadata: metadata,
+        timeoutSec: timeoutSec,
+        isCancelled: () => _cancelRequested,
+      );
+    } else {
+      lastGrpcResult = await grpcRunner.run(config, null,
+          timeoutSec: timeoutSec);
+    }
+    sending = false;
+    notifyListeners();
+  }
+
+  void cancelSend() {
+    if (sending) {
+      _cancelRequested = true;
+      developer.log('recv, 用户请求取消发送');
+    }
+  }
+
+  static List<Map<String, String>> _kvMaps(String raw) => [
+        for (final entry in KvEntry.listFromJson(raw))
+          {
+            'key': entry.key,
+            'value': entry.value,
+            'enabled': entry.enabled ? 'true' : 'false',
+            'description': entry.description,
+          },
+      ];
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    themeMode = mode;
+    await db.setSetting(AppDb.themeModeKey, mode.name);
+    notifyListeners();
+  }
+
+  void showToast(String message) {
+    toast = message;
+    _toastTimer?.cancel();
+    _toastTimer = Timer(const Duration(seconds: 4), () {
+      toast = null;
+      notifyListeners();
+    });
+    notifyListeners();
+  }
+
+  Future<PostmanImportResult?> importPostmanJson(String raw) async {
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } catch (err) {
+      developer.log('fail, 导入内容不是合法 JSON, err: $err');
+      showToast('文件不是合法的 JSON');
+      return null;
+    }
+    if (decoded is! Map<String, dynamic>) {
+      showToast('无法识别的导入格式');
+      return null;
+    }
+    final now = db.clock();
+    final collection = PostmanCodec.importCollection(decoded, now);
+    if (collection != null) {
+      await db.applyRemoteWorkspace(RemoteWorkspaceFields(
+        id: collection.workspace.id,
+        name: collection.workspace.name,
+        sortKey: collection.workspace.sortKey,
+        createAt: now,
+        updateAt: now,
+      ));
+      for (final c in collection.collections) {
+        await db.applyRemoteCollection(c.id, c.workspaceId, c.name,
+            c.description, c.sortKey, now, now);
+      }
+      for (final r in collection.requests) {
+        await db.applyRemoteRequest(r);
+      }
+      for (final e in collection.environments) {
+        await db.applyRemoteEnvironment(e.id, e.workspaceId, e.name, e.vars,
+            e.sortKey, now, now);
+      }
+      workspaces = await db.workspacesOrdered();
+      await selectWorkspace(collection.workspace.id);
+      showToast(
+          '已导入 ${collection.requests.length} 个请求${collection.skipped.isEmpty ? '' : '，跳过 ${collection.skipped.length} 项'}');
+      unawaited(sync.requestSync('imported'));
+      return collection;
+    }
+    final ws = workspaceId;
+    if (ws != null && decoded.containsKey('values')) {
+      final env = PostmanCodec.importEnvironment(decoded, ws, now);
+      if (env != null) {
+        await db.applyRemoteEnvironment(env.id, env.workspaceId, env.name,
+            env.vars, env.sortKey, now, now);
+        environments = await db.environmentsOf(ws);
+        notifyListeners();
+        showToast('已导入环境 ${env.name}');
+        unawaited(sync.requestSync('environmentImported'));
+        return null;
+      }
+    }
+    developer.log('skip, 导入格式无法识别, keys: ${decoded.keys.take(8).toList()}');
+    showToast('无法识别的导入格式');
+    return null;
+  }
+
+  String exportCollectionJson(String collectionId) {
+    final collection =
+        collections.where((c) => c.id == collectionId).toList();
+    if (collection.isEmpty) {
+      return '';
+    }
+    final items =
+        requests.where((r) => r.collectionId == collectionId).toList();
+    return const JsonEncoder.withIndent('  ')
+        .convert(PostmanCodec.exportCollection(collection.first, items));
+  }
+
+  String exportEnvironmentJson(String environmentId) {
+    final env =
+        environments.where((e) => e.id == environmentId).toList();
+    if (env.isEmpty) {
+      return '';
+    }
+    return const JsonEncoder.withIndent('  ')
+        .convert(PostmanCodec.exportEnvironment(env.first));
+  }
+
+  @override
+  void dispose() {
+    _saveTimer?.cancel();
+    _toastTimer?.cancel();
+    sync.removeListener(_onSyncChanged);
+    runner.close();
+    super.dispose();
+  }
+}

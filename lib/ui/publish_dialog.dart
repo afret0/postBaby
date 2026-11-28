@@ -1,0 +1,317 @@
+import 'dart:developer' as developer;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../data/app_db.dart';
+import '../publish/docs_client.dart';
+import '../state/app_state.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+Future<void> showPublishDialog(
+    BuildContext context, AppState state, Collection collection) {
+  return showDialog<void>(
+    context: context,
+    builder: (context) => _PublishDialog(state: state, collection: collection),
+  );
+}
+
+class _PublishDialog extends StatefulWidget {
+  const _PublishDialog({required this.state, required this.collection});
+
+  final AppState state;
+  final Collection collection;
+
+  @override
+  State<_PublishDialog> createState() => _PublishDialogState();
+}
+
+class _PublishDialogState extends State<_PublishDialog> {
+  final _serverUrl = TextEditingController();
+  final _docName = TextEditingController();
+  final _docPassword = TextEditingController();
+  final _username = TextEditingController();
+  final _accountPassword = TextEditingController();
+
+  Publishe? _existing;
+  bool _needLogin = false;
+  bool _busy = false;
+  String? _error;
+  String? _publishedUrl;
+
+  AppState get state => widget.state;
+
+  @override
+  void initState() {
+    super.initState();
+    _docName.text = widget.collection.name;
+    _load();
+  }
+
+  Future<void> _load() async {
+    final docsUrl = await state.db.setting(AppDb.docsServerUrlKey);
+    final syncUrl = await state.db.setting(AppDb.syncServerUrlKey);
+    final token = await state.db.setting(AppDb.docsServerTokenKey);
+    final existing = await state.db.publishFor(widget.collection.id);
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _serverUrl.text = docsUrl.isNotEmpty ? docsUrl : syncUrl;
+      _existing = existing;
+      _docPassword.text = existing?.password ?? '';
+      _needLogin = token.isEmpty;
+      _publishedUrl = existing == null || _serverUrl.text.isEmpty
+          ? null
+          : '${DocsClient.normalizeUrl(_serverUrl.text)}/docs/${existing.docId}';
+    });
+  }
+
+  @override
+  void dispose() {
+    _serverUrl.dispose();
+    _docName.dispose();
+    _docPassword.dispose();
+    _username.dispose();
+    _accountPassword.dispose();
+    super.dispose();
+  }
+
+  Future<String> _tokenFor(DocsClient client, String baseUrl) async {
+    var token = await state.db.setting(AppDb.docsServerTokenKey);
+    if (token.isNotEmpty && !_needLogin) {
+      return token;
+    }
+    final username = _username.text.trim();
+    final password = _accountPassword.text;
+    if (username.isEmpty || password.isEmpty) {
+      throw Exception('login required: enter username and password');
+    }
+    token = await client.login(username, password);
+    await state.db.setSetting(AppDb.docsServerTokenKey, token);
+    return token;
+  }
+
+  Future<void> _publish() async {
+    if (_busy) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final baseUrl = DocsClient.normalizeUrl(_serverUrl.text);
+      final client = DocsClient(baseUrl);
+      final token = await _tokenFor(client, baseUrl);
+      final name = _docName.text.trim();
+      if (name.isEmpty) {
+        throw Exception('doc name is empty');
+      }
+      final collectionJson =
+          state.exportCollectionJson(widget.collection.id);
+      if (collectionJson.isEmpty) {
+        throw Exception('collection is empty');
+      }
+      PublishedDoc doc;
+      try {
+        doc = await client.publish(
+          token: token,
+          docId: _existing?.docId,
+          name: name,
+          password: _docPassword.text,
+          collectionJson: collectionJson,
+        );
+      } on DocsHttpException catch (e) {
+        if (e.status != 401) {
+          rethrow;
+        }
+        developer.log('hit, 文档服务 token 失效, 重新登录');
+        await state.db.setSetting(AppDb.docsServerTokenKey, '');
+        setState(() => _needLogin = true);
+        final fresh = await _tokenFor(client, baseUrl);
+        doc = await client.publish(
+          token: fresh,
+          docId: _existing?.docId,
+          name: name,
+          password: _docPassword.text,
+          collectionJson: collectionJson,
+        );
+      }
+      await state.db.setSetting(AppDb.docsServerUrlKey, baseUrl);
+      await state.db.upsertPublish(
+        collectionId: widget.collection.id,
+        docId: doc.docId,
+        password: _docPassword.text,
+      );
+      final existing = await state.db.publishFor(widget.collection.id);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _existing = existing;
+        _publishedUrl = doc.url;
+        _needLogin = false;
+        _busy = false;
+      });
+      state.showToast('文档已发布');
+    } catch (e) {
+      developer.log('fail, 发布对话框操作失败, err: $e');
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _error = '$e'.replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _unpublish() async {
+    final existing = _existing;
+    if (existing == null || _busy) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final baseUrl = DocsClient.normalizeUrl(_serverUrl.text);
+      final client = DocsClient(baseUrl);
+      final token = await _tokenFor(client, baseUrl);
+      await client.deleteDoc(token: token, docId: existing.docId);
+      await state.db.removePublish(widget.collection.id);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _existing = null;
+        _publishedUrl = null;
+        _busy = false;
+      });
+      state.showToast('文档已下线');
+    } catch (e) {
+      developer.log('fail, 取消发布失败, err: $e');
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _error = '$e'.replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = pbOf(context);
+    return AlertDialog(
+      backgroundColor: tokens.surface,
+      title: Text('发布接口文档',
+          style: TextStyle(fontSize: 15, color: tokens.ink)),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _field('服务端地址', _serverUrl, hint: 'http://localhost:8090'),
+              _field('文档名称', _docName),
+              _field('访问密码（留空公开）', _docPassword, obscure: true),
+              if (_needLogin) ...[
+                const SectionLabel('服务端账号'),
+                _field('用户名', _username),
+                _field('密码', _accountPassword, obscure: true),
+              ],
+              if (_publishedUrl != null) ...[
+                const SizedBox(height: spaceSm),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SelectableText(
+                        _publishedUrl!,
+                        style: TextStyle(
+                            fontSize: 12,
+                            color: tokens.accentText,
+                            fontFamily: 'JetBrainsMono'),
+                      ),
+                    ),
+                    PbIconButton(
+                      icon: Icons.copy,
+                      size: 15,
+                      tooltip: '复制链接',
+                      onPressed: () {
+                        Clipboard.setData(
+                            ClipboardData(text: _publishedUrl!));
+                        state.showToast('链接已复制');
+                      },
+                    ),
+                  ],
+                ),
+              ],
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: spaceSm),
+                  child: Text(_error!,
+                      style:
+                          TextStyle(fontSize: 12, color: tokens.danger)),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        if (_existing != null)
+          TextButton(
+            onPressed: _busy ? null : _unpublish,
+            child: Text('取消发布',
+                style: TextStyle(fontSize: 12.5, color: tokens.danger)),
+          ),
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: Text('关闭',
+              style: TextStyle(fontSize: 12.5, color: tokens.inkMuted)),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : _publish,
+          style: FilledButton.styleFrom(
+            backgroundColor: tokens.accent,
+            foregroundColor: Colors.white,
+          ),
+          child: Text(_existing == null ? '发布' : '重新发布',
+              style: const TextStyle(fontSize: 12.5)),
+        ),
+      ],
+    );
+  }
+
+  Widget _field(String label, TextEditingController controller,
+      {String hint = '', bool obscure = false}) {
+    final tokens = pbOf(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: spaceSm),
+      child: TextField(
+        controller: controller,
+        obscureText: obscure,
+        style: TextStyle(fontSize: 12.5, color: tokens.ink),
+        decoration: InputDecoration(
+          labelText: label,
+          hintText: hint,
+          labelStyle: TextStyle(fontSize: 12, color: tokens.inkMuted),
+          isDense: true,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(radiusSm),
+            borderSide: BorderSide(color: tokens.hairline),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(radiusSm),
+            borderSide: BorderSide(color: tokens.hairline),
+          ),
+        ),
+      ),
+    );
+  }
+}

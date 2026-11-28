@@ -1,0 +1,58 @@
+name: postbaby
+description: "Personal multi-platform API client with workspaces, environments, WebDAV/OSS incremental sync and password-gated doc publishing."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.5
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  drift: ^2.35.4
+  drift_flutter: ^0.3.1
+  sqlite3_flutter_libs: ^0.6.0+eol
+  path_provider: ^2.1.6
+  uuid: ^4.6.0
+  intl: ^0.20.3
+  crypto: ^3.0.8
+  http: ^1.2.0
+  diff_match_patch: ^0.4.1
+  file_picker: ^7.0.2
+  window_manager: ^0.6.0
+  nativeapi: ^0.5.10
+  grpc: ^5.2.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  drift_dev: ^2.35.3
+  build_runner: ^2.7.1
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - pubspec.yaml
+
+  fonts:
+    - family: MiSans
+      fonts:
+        - asset: assets/fonts/MiSans-400.ttf
+          weight: 400
+        - asset: assets/fonts/MiSans-500.ttf
+          weight: 500
+        - asset: assets/fonts/MiSans-600.ttf
+          weight: 600
+        - asset: assets/fonts/MiSans-700.ttf
+          weight: 700
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-400.ttf
+          weight: 400
+        - asset: assets/fonts/JetBrainsMono-500.ttf
+          weight: 500
+        - asset: assets/fonts/JetBrainsMono-700.ttf
+          weight: 700

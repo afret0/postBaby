@@ -1,0 +1,715 @@
+import 'dart:convert';
+import 'dart:developer' as developer;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../data/app_db.dart';
+import '../grpc/grpc_runner.dart';
+import '../grpc/proto_parser.dart';
+import '../http/request_runner.dart';
+import '../state/app_state.dart';
+import 'grpc_method_dialog.dart';
+import 'theme.dart';
+import 'variables_editor.dart';
+import 'widgets.dart';
+
+class RequestEditor extends StatefulWidget {
+  const RequestEditor({super.key, required this.state});
+
+  final AppState state;
+
+  @override
+  State<RequestEditor> createState() => _RequestEditorState();
+}
+
+class _RequestEditorState extends State<RequestEditor>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabs;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(length: 4, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  AppState get state => widget.state;
+
+  @override
+  Widget build(BuildContext context) {
+    final request = state.openRequest;
+    if (request == null) {
+      return const _EmptyPane();
+    }
+    final tokens = pbOf(context);
+    final isGrpc = request.method == 'GRPC';
+    final tabCount = isGrpc ? 3 : 4;
+    if (_tabs.length != tabCount) {
+      final previous = _tabs;
+      _tabs = TabController(
+        length: tabCount,
+        vsync: this,
+        initialIndex: previous.index.clamp(0, tabCount - 1),
+      );
+      previous.dispose();
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _nameRow(request, tokens),
+        const HairlineDivider(),
+        _urlBar(request, tokens),
+        const HairlineDivider(),
+        _tabBar(tokens, isGrpc),
+        Expanded(
+          child: TabBarView(
+            controller: _tabs,
+            children: isGrpc
+                ? [
+                    _kvTab(request.headers, 'Metadata', (raw) {
+                      state.updateOpenRequest(request.copyWith(headers: raw));
+                    }),
+                    _grpcMessageTab(request),
+                    _descriptionTab(request),
+                  ]
+                : [
+                    _kvTab(request.headers, 'Header', (raw) {
+                      state.updateOpenRequest(request.copyWith(headers: raw));
+                    }),
+                    _kvTab(request.params, 'Query Param', (raw) {
+                      state.updateOpenRequest(request.copyWith(params: raw));
+                    }),
+                    _bodyTab(request),
+                    _descriptionTab(request),
+                  ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _grpcMessageTab(Request request) {
+    final tokens = pbOf(context);
+    final config = GrpcCallConfig.fromRequestBody(request.body);
+    final hasMethod = config.service.isNotEmpty && config.method.isNotEmpty;
+    final messageValid = _jsonValid(config.messageJson);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(spaceMd, spaceSm, spaceMd, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  hasMethod ? config.label : '尚未选择方法',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: monoFamily,
+                    fontFamilyFallback: cjkMonoFallback,
+                    fontSize: 12,
+                    color: hasMethod ? tokens.ink : tokens.inkFaint,
+                  ),
+                ),
+              ),
+              if (hasMethod && !messageValid)
+                Padding(
+                  padding: const EdgeInsets.only(right: spaceSm),
+                  child: Text('JSON 无效',
+                      style:
+                          TextStyle(fontSize: 11.5, color: tokens.danger)),
+                ),
+              TextButton.icon(
+                onPressed: () => _pickGrpcMethod(request),
+                icon: const Icon(Icons.list_alt, size: 15),
+                label: const Text('选择方法',
+                    style: TextStyle(fontSize: 12.5)),
+                style: TextButton.styleFrom(
+                    foregroundColor: tokens.accentText),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.all(spaceMd),
+            child: _MonoArea(
+              key: ValueKey('grpc:${request.id}:${request.updateAt}'),
+              text: config.messageJson,
+              hint: '{\n  "field": "value"\n}',
+              onChanged: (text) {
+                _updateGrpcMessage(request, config, text);
+              },
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  static bool _jsonValid(String raw) {
+    if (raw.trim().isEmpty) {
+      return true;
+    }
+    try {
+      jsonDecode(raw);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _updateGrpcMessage(
+      Request request, GrpcCallConfig config, String text) {
+    final json = config.toJson();
+    json['rawMessage'] = text;
+    if (_jsonValid(text)) {
+      json['body'] = text.trim().isEmpty ? {} : jsonDecode(text);
+    } else {
+      json.remove('body');
+    }
+    state.updateOpenRequest(
+        request.copyWith(bodyMode: 'grpc', body: jsonEncode(json)));
+  }
+
+  Future<void> _pickGrpcMethod(Request request) async {
+    final selection = await showGrpcMethodDialog(context, state, request);
+    if (selection == null) {
+      return;
+    }
+    final previous = GrpcCallConfig.fromRequestBody(request.body);
+    final method = selection.method;
+    final sameMethod = previous.service == method.service &&
+        previous.method == method.name;
+    String messageJson = previous.messageJson;
+    if (!sameMethod || messageJson.trim().isEmpty || messageJson == '{}') {
+      final template =
+          methodInputTemplate(selection.schema, method.inputType);
+      messageJson = const JsonEncoder.withIndent('  ').convert(template);
+    }
+    final config = GrpcCallConfig(
+      target: request.url.trim().isNotEmpty ? request.url : previous.target,
+      service: method.service,
+      method: method.name,
+      inputType: method.inputType,
+      outputType: method.outputType,
+      messageJson: messageJson,
+      clientStreaming: method.clientStreaming,
+      serverStreaming: method.serverStreaming,
+      schemaSource: selection.source,
+    );
+    developer.log(
+        'done, gRPC 方法已选择, method: ${method.label}, source: ${selection.source}');
+    state.updateOpenRequest(request.copyWith(
+      method: 'GRPC',
+      bodyMode: 'grpc',
+      body: jsonEncode(config.toJson()),
+    ));
+  }
+
+  Widget _nameRow(Request request, PbTokens tokens) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(spaceMd, spaceSm, spaceSm, spaceSm),
+      child: Row(
+        children: [
+          Expanded(
+            child: _InlineName(
+              key: ValueKey('name:${request.id}:${request.updateAt}'),
+              name: request.name,
+              onRename: (name) {
+                state.updateOpenRequest(request.copyWith(name: name));
+              },
+            ),
+          ),
+          PbIconButton(
+            icon: Icons.copy_outlined,
+            tooltip: '复制请求',
+            onPressed: () => state.duplicateRequest(request.id),
+          ),
+          PbIconButton(
+            icon: Icons.delete_outline,
+            tooltip: '删除请求',
+            onPressed: () async {
+              final ok = await confirmDanger(context,
+                  title: '删除请求',
+                  message: '删除「${request.name}」？删除会通过同步传播到其它设备。');
+              if (ok) {
+                await state.deleteRequest(request.id);
+              }
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _urlBar(Request request, PbTokens tokens) {
+    return Padding(
+      padding: const EdgeInsets.all(spaceSm),
+      child: Row(
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              color: tokens.surfaceAlt,
+              borderRadius: BorderRadius.circular(radiusSm),
+              border: Border.all(color: tokens.hairline),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: spaceSm),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                value: RequestRunner.methods.contains(request.method)
+                    ? request.method
+                    : 'GET',
+                isDense: true,
+                borderRadius: BorderRadius.circular(radiusSm),
+                dropdownColor: tokens.surface,
+                style: TextStyle(
+                  fontFamily: monoFamily,
+                  fontFamilyFallback: cjkMonoFallback,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: MethodColors.inkOn(request.method, tokens.surfaceAlt),
+                ),
+                items: [
+                  for (final method in RequestRunner.methods)
+                    DropdownMenuItem(
+                      value: method,
+                      child: Text(
+                        method,
+                        style: TextStyle(
+                          color: MethodColors.inkOn(method, tokens.surface),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                ],
+                onChanged: (method) {
+                  if (method != null) {
+                    state.updateOpenRequest(request.copyWith(method: method));
+                  }
+                },
+              ),
+            ),
+          ),
+          const SizedBox(width: spaceSm),
+          Expanded(
+            child: _UrlField(
+              key: ValueKey('url:${request.id}:${request.updateAt}'),
+              url: request.url,
+              onChanged: (url) {
+                state.updateOpenRequest(request.copyWith(url: url));
+              },
+              onSend: state.send,
+            ),
+          ),
+          const SizedBox(width: spaceSm),
+          state.sending
+              ? OutlinedButton(
+                  onPressed: state.cancelSend,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: tokens.danger,
+                    side: BorderSide(color: tokens.danger),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: spaceMd, vertical: 14),
+                  ),
+                  child: const Text('取消'),
+                )
+              : FilledButton(
+                  onPressed: request.url.trim().isEmpty ? null : state.send,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: tokens.accent,
+                    foregroundColor: tokens.onAccent,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: spaceLg, vertical: 14),
+                  ),
+                  child: const Text('发送',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
+                ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tabBar(PbTokens tokens, bool isGrpc) {
+    return Container(
+      color: tokens.surface,
+      child: TabBar(
+        controller: _tabs,
+        isScrollable: true,
+        tabAlignment: TabAlignment.start,
+        labelColor: tokens.accentText,
+        unselectedLabelColor: tokens.inkMuted,
+        indicatorColor: tokens.accent,
+        indicatorSize: TabBarIndicatorSize.label,
+        dividerColor: tokens.hairline,
+        labelStyle:
+            const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+        tabs: [
+          if (isGrpc) ...[
+            const Tab(text: 'Metadata'),
+            const Tab(text: 'Message'),
+            const Tab(text: 'Description'),
+          ] else ...[
+            const Tab(text: 'Headers'),
+            const Tab(text: 'Params'),
+            const Tab(text: 'Body'),
+            const Tab(text: 'Description'),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _kvTab(String raw, String kind, ValueChanged<String> onChanged) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(spaceMd),
+      child: KvEditor(
+        key: ValueKey('$kind:${state.requestId}:${state.openRequest?.updateAt}'),
+        entries: KvEntry.listFromJson(raw),
+        onChanged: (entries) => onChanged(KvEntry.listToJson(entries)),
+        showDescription: true,
+      ),
+    );
+  }
+
+  Widget _bodyTab(Request request) {
+    final tokens = pbOf(context);
+    const modes = ['none', 'json', 'raw', 'urlencoded', 'formdata'];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(spaceMd, spaceSm, spaceMd, 0),
+          child: Row(
+            children: [
+              for (final mode in modes)
+                Padding(
+                  padding: const EdgeInsets.only(right: spaceSm),
+                  child: ChoiceChip(
+                    label: Text(mode,
+                        style: const TextStyle(fontSize: 11.5)),
+                    selected: request.bodyMode == mode,
+                    showCheckmark: false,
+                    selectedColor: tokens.accentSoft,
+                    labelStyle: TextStyle(
+                      color: request.bodyMode == mode
+                          ? tokens.accentText
+                          : tokens.inkMuted,
+                    ),
+                    side: BorderSide(color: tokens.hairline),
+                    backgroundColor: tokens.surface,
+                    onSelected: (_) {
+                      state.updateOpenRequest(request.copyWith(bodyMode: mode));
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: request.bodyMode == 'none'
+              ? Center(
+                  child: Text('该请求没有 Body',
+                      style: TextStyle(color: tokens.inkFaint, fontSize: 13)),
+                )
+              : request.bodyMode == 'urlencoded' ||
+                      request.bodyMode == 'formdata'
+                  ? SingleChildScrollView(
+                      padding: const EdgeInsets.all(spaceMd),
+                      child: KvEditor(
+                        key: ValueKey(
+                            'bodykv:${request.id}:${request.updateAt}'),
+                        entries: KvEntry.listFromJson(request.body),
+                        onChanged: (entries) {
+                          state.updateOpenRequest(
+                              request.copyWith(body: KvEntry.listToJson(entries)));
+                        },
+                        showDescription: true,
+                      ),
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.all(spaceMd),
+                      child: _MonoArea(
+                        key: ValueKey('body:${request.id}:${request.updateAt}'),
+                        text: request.body,
+                        hint: request.bodyMode == 'json'
+                            ? '{\n  "key": "value"\n}'
+                            : 'Raw body',
+                        onChanged: (body) {
+                          state.updateOpenRequest(request.copyWith(body: body));
+                        },
+                      ),
+                    ),
+        ),
+      ],
+    );
+  }
+
+  Widget _descriptionTab(Request request) {
+    return Padding(
+      padding: const EdgeInsets.all(spaceMd),
+      child: _MonoArea(
+        key: ValueKey('desc:${request.id}:${request.updateAt}'),
+        text: request.description,
+        hint: '接口说明（支持 Markdown 文本，导出时随 Postman 集合格式携带）',
+        onChanged: (description) {
+          state.updateOpenRequest(request.copyWith(description: description));
+        },
+        mono: false,
+      ),
+    );
+  }
+}
+
+class _UrlField extends StatefulWidget {
+  const _UrlField({
+    super.key,
+    required this.url,
+    required this.onChanged,
+    required this.onSend,
+  });
+
+  final String url;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onSend;
+
+  @override
+  State<_UrlField> createState() => _UrlFieldState();
+}
+
+class _UrlFieldState extends State<_UrlField> {
+  late TextEditingController _controller;
+  late FocusNode _focus;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.url);
+    _focus = FocusNode();
+  }
+
+  @override
+  void didUpdateWidget(covariant _UrlField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.url != _controller.text && !_focus.hasFocus) {
+      _controller.text = widget.url;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = pbOf(context);
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.enter): widget.onSend,
+        const SingleActivator(LogicalKeyboardKey.enter, meta: true):
+            widget.onSend,
+      },
+      child: TextField(
+        controller: _controller,
+        focusNode: _focus,
+        onChanged: widget.onChanged,
+        onSubmitted: (_) => widget.onSend(),
+        style: TextStyle(
+          fontFamily: monoFamily,
+          fontFamilyFallback: cjkMonoFallback,
+          fontSize: 13,
+          color: tokens.ink,
+        ),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: 'https://api.example.com/{{path}}',
+          hintStyle: TextStyle(color: tokens.inkFaint, fontSize: 13),
+          contentPadding: const EdgeInsets.symmetric(
+              horizontal: spaceMd, vertical: 13),
+          filled: true,
+          fillColor: tokens.surfaceAlt,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(radiusSm),
+            borderSide: BorderSide(color: tokens.hairline),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(radiusSm),
+            borderSide: BorderSide(color: tokens.hairline),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(radiusSm),
+            borderSide: BorderSide(color: tokens.accent, width: 1.4),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InlineName extends StatefulWidget {
+  const _InlineName({super.key, required this.name, required this.onRename});
+
+  final String name;
+  final ValueChanged<String> onRename;
+
+  @override
+  State<_InlineName> createState() => _InlineNameState();
+}
+
+class _InlineNameState extends State<_InlineName> {
+  bool _editing = false;
+  late TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.name);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _commit() {
+    final text = _controller.text.trim();
+    setState(() => _editing = false);
+    if (text.isNotEmpty && text != widget.name) {
+      widget.onRename(text);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = pbOf(context);
+    if (_editing) {
+      return TextField(
+        controller: _controller,
+        autofocus: true,
+        onSubmitted: (_) => _commit(),
+        onTapOutside: (_) => _commit(),
+        style: TextStyle(
+            fontSize: 14.5, fontWeight: FontWeight.w600, color: tokens.ink),
+        decoration: const InputDecoration(isDense: true),
+      );
+    }
+    return InkWell(
+      onTap: () {
+        _controller.text = widget.name;
+        setState(() => _editing = true);
+      },
+      borderRadius: BorderRadius.circular(radiusSm),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            horizontal: spaceSm, vertical: spaceXs),
+        child: Text(
+          widget.name,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+              fontSize: 14.5, fontWeight: FontWeight.w600, color: tokens.ink),
+        ),
+      ),
+    );
+  }
+}
+
+class _MonoArea extends StatefulWidget {
+  const _MonoArea({
+    super.key,
+    required this.text,
+    required this.hint,
+    required this.onChanged,
+    this.mono = true,
+  });
+
+  final String text;
+  final String hint;
+  final ValueChanged<String> onChanged;
+  final bool mono;
+
+  @override
+  State<_MonoArea> createState() => _MonoAreaState();
+}
+
+class _MonoAreaState extends State<_MonoArea> {
+  late TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.text);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = pbOf(context);
+    return TextField(
+      controller: _controller,
+      onChanged: widget.onChanged,
+      maxLines: null,
+      expands: true,
+      textAlignVertical: TextAlignVertical.top,
+      style: TextStyle(
+        fontFamily: widget.mono ? monoFamily : miSansFamily,
+        fontFamilyFallback:
+            widget.mono ? cjkMonoFallback : cjkSansFallback,
+        fontSize: 12.5,
+        height: 1.55,
+        color: tokens.ink,
+      ),
+      decoration: InputDecoration(
+        hintText: widget.hint,
+        hintStyle: TextStyle(color: tokens.inkFaint, fontSize: 12.5),
+        filled: true,
+        fillColor: tokens.surfaceAlt,
+        contentPadding: const EdgeInsets.all(spaceMd),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(radiusSm),
+          borderSide: BorderSide(color: tokens.hairline),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(radiusSm),
+          borderSide: BorderSide(color: tokens.hairline),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyPane extends StatelessWidget {
+  const _EmptyPane();
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = pbOf(context);
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.send_outlined, size: 40, color: tokens.inkFaint),
+          const SizedBox(height: spaceMd),
+          Text(
+            '选择或新建一个请求',
+            style: TextStyle(color: tokens.inkFaint, fontSize: 13),
+          ),
+        ],
+      ),
+    );
+  }
+}

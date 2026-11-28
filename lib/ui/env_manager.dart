@@ -1,0 +1,337 @@
+import 'package:flutter/material.dart';
+
+import '../data/app_db.dart';
+import '../state/app_state.dart';
+import 'theme.dart';
+import 'variables_editor.dart';
+import 'widgets.dart';
+
+Future<void> showEnvManager(BuildContext context, AppState state) {
+  return showDialog<void>(
+    context: context,
+    builder: (context) => _EnvManagerDialog(state: state),
+  );
+}
+
+class _EnvManagerDialog extends StatefulWidget {
+  const _EnvManagerDialog({required this.state});
+
+  final AppState state;
+
+  @override
+  State<_EnvManagerDialog> createState() => _EnvManagerDialogState();
+}
+
+class _EnvManagerDialogState extends State<_EnvManagerDialog> {
+  String? _selectedEnvId;
+  bool _globalsSelected = false;
+  List<KvEntry>? _draftVars;
+  String? _draftName;
+
+  AppState get state => widget.state;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedEnvId = state.activeEnvId ??
+        (state.environments.isEmpty ? null : state.environments.first.id);
+    _globalsSelected = _selectedEnvId == null;
+  }
+
+  Environment? get _selectedEnv {
+    final matches =
+        state.environments.where((e) => e.id == _selectedEnvId);
+    return matches.isEmpty ? null : matches.first;
+  }
+
+  List<KvEntry> get _currentVars {
+    if (_draftVars != null) {
+      return _draftVars!;
+    }
+    if (_globalsSelected) {
+      return state.globals;
+    }
+    final env = _selectedEnv;
+    return env == null ? [] : KvEntry.listFromJson(env.vars);
+  }
+
+  Future<void> _persist() async {
+    if (_draftVars == null) {
+      return;
+    }
+    if (_globalsSelected) {
+      await state.saveGlobals(_draftVars!);
+    } else {
+      final env = _selectedEnv;
+      if (env != null) {
+        await state.saveEnvironmentVars(
+            env.id, _draftName ?? env.name, _draftVars!);
+      }
+    }
+    _draftVars = null;
+    _draftName = null;
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _switchTo(String? envId, bool globals) async {
+    await _persist();
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _globalsSelected = globals;
+      _selectedEnvId = globals ? null : envId;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = pbOf(context);
+    final env = _selectedEnv;
+    return Dialog(
+      backgroundColor: tokens.surface,
+      insetPadding: const EdgeInsets.all(spaceXl),
+      child: SizedBox(
+        width: 860,
+        height: 560,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: 220,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SectionLabel('环境变量'),
+                  Expanded(
+                    child: ListView(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: spaceSm),
+                      children: [
+                        for (final item in state.environments)
+                          _sideItem(
+                            label: item.name,
+                            selected: !_globalsSelected &&
+                                item.id == _selectedEnvId,
+                            active: state.activeEnvId == item.id,
+                            onTap: () => _switchTo(item.id, false),
+                          ),
+                        _sideItem(
+                          label: 'Globals',
+                          selected: _globalsSelected,
+                          active: false,
+                          onTap: () => _switchTo(null, true),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.all(spaceSm),
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final name = await promptText(context,
+                            title: '新建环境', initial: 'New Environment');
+                        if (name != null && name.isNotEmpty) {
+                          await _persist();
+                          await state.createEnvironment(name);
+                          if (mounted) {
+                            setState(() {
+                              _globalsSelected = false;
+                              _selectedEnvId = state.environments.isEmpty
+                                  ? null
+                                  : state.environments.last.id;
+                            });
+                          }
+                        }
+                      },
+                      icon: const Icon(Icons.add, size: 16),
+                      label: const Text('新建环境',
+                          style: TextStyle(fontSize: 12.5)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const HairlineDivider(vertical: true),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        spaceMd, spaceSm, spaceSm, spaceSm),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _globalsSelected
+                              ? Text('全局变量（所有空间可用）',
+                                  style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: tokens.ink))
+                              : env == null
+                                  ? Text('选择一个环境',
+                                      style: TextStyle(
+                                          fontSize: 14,
+                                          color: tokens.inkFaint))
+                                  : TextField(
+                                      controller: TextEditingController(
+                                          text: env.name),
+                                      onSubmitted: (name) {
+                                        if (name.trim().isNotEmpty) {
+                                          _draftName = name.trim();
+                                          _persist();
+                                        }
+                                      },
+                                      style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                          color: tokens.ink),
+                                      decoration:
+                                          const InputDecoration(
+                                              isDense: true,
+                                              border: InputBorder.none),
+                                    ),
+                        ),
+                        if (!_globalsSelected && env != null) ...[
+                          PbIconButton(
+                            icon: state.activeEnvId == env.id
+                                ? Icons.check_circle
+                                : Icons.radio_button_unchecked,
+                            tooltip: state.activeEnvId == env.id
+                                ? '当前激活'
+                                : '设为激活环境',
+                            color: state.activeEnvId == env.id
+                                ? tokens.accentText
+                                : null,
+                            onPressed: () async {
+                              await _persist();
+                              await state.setActiveEnv(
+                                  state.activeEnvId == env.id
+                                      ? null
+                                      : env.id);
+                              if (mounted) {
+                                setState(() {});
+                              }
+                            },
+                          ),
+                          PbIconButton(
+                            icon: Icons.delete_outline,
+                            tooltip: '删除环境',
+                            onPressed: () async {
+                              final ok = await confirmDanger(context,
+                                  title: '删除环境',
+                                  message: '删除「${env.name}」及其所有变量？');
+                              if (ok) {
+                                _draftVars = null;
+                                await state.deleteEnvironment(env.id);
+                                if (mounted) {
+                                  setState(() {
+                                    _selectedEnvId =
+                                        state.environments.isEmpty
+                                            ? null
+                                            : state.environments.first.id;
+                                    _globalsSelected =
+                                        _selectedEnvId == null;
+                                  });
+                                }
+                              }
+                            },
+                          ),
+                        ],
+                        PbIconButton(
+                          icon: Icons.close,
+                          tooltip: '关闭',
+                          onPressed: () async {
+                            await _persist();
+                            if (context.mounted) {
+                              Navigator.of(context).pop();
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  const HairlineDivider(),
+                  Expanded(
+                    child: _globalsSelected || env != null
+                        ? SingleChildScrollView(
+                            padding: const EdgeInsets.all(spaceMd),
+                            child: KvEditor(
+                              key: ValueKey(
+                                  'env:${_globalsSelected ? 'globals' : _selectedEnvId}'),
+                              entries: _currentVars,
+                              onChanged: (vars) {
+                                _draftVars = vars;
+                              },
+                              showDescription: true,
+                            ),
+                          )
+                        : Center(
+                            child: Text('新建或选择一个环境开始编辑变量',
+                                style: TextStyle(
+                                    color: tokens.inkFaint,
+                                    fontSize: 13)),
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sideItem({
+    required String label,
+    required bool selected,
+    required bool active,
+    required VoidCallback onTap,
+  }) {
+    final tokens = pbOf(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Material(
+        color: selected ? tokens.accentSoft : Colors.transparent,
+        borderRadius: BorderRadius.circular(radiusSm),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(radiusSm),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+                horizontal: spaceSm, vertical: spaceSm),
+            child: Row(
+              children: [
+                if (active)
+                  Container(
+                    width: 6,
+                    height: 6,
+                    margin: const EdgeInsets.only(right: spaceSm),
+                    decoration: BoxDecoration(
+                        color: tokens.accent, shape: BoxShape.circle),
+                  ),
+                Expanded(
+                  child: Text(
+                    label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight:
+                          selected ? FontWeight.w600 : FontWeight.w400,
+                      color: selected
+                          ? tokens.accentText
+                          : tokens.ink,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

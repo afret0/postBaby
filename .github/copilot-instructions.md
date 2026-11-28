@@ -1,0 +1,43 @@
+# postBaby
+
+精简版 Postman：Flutter 多端客户端（lib/）+ Go 独立服务端（server/，独立 go.mod）。
+工作空间 → 集合 → 请求（HTTP + gRPC），环境变量，WebDAV / OSS / 服务端三通道增量同步，Postman v2.1 导入导出，密码口令文档发布，服务端 manage API 供插件自动写接口。
+
+## 命令（都要先 export 镜像）
+
+```bash
+export PUB_HOSTED_URL=https://pub.flutter-io.cn
+export FLUTTER_STORAGE_BASE_URL=https://storage.flutter-io.cn
+dart analyze lib test          # 必须 0 issue
+flutter test                   # 全部单测（含双设备内存同步集成测试）
+flutter build macos --release
+dart run build_runner build --delete-conflicting-outputs   # 改 app_db.dart 表结构后必须跑
+cd server && go build ./... && go vet ./...
+go run . -addr :8090 -backend sqlite -dsn postbaby.db -admin-user admin -admin-pass <pw>
+go run . -migrate-from sqlite -migrate-from-dsn a.db -migrate-to mysql -migrate-to-dsn '<user:pass@tcp(host:3306)/postbaby>'
+```
+
+服务端 backend：`sqlite|mongodb|mysql`；mongodb DSN 库名从 connstring 解析（缺省 postbaby）。manage/sync/docs API 全部 Bearer token（POST /api/login），token 30 天。
+
+## 存储与同步契约（改动前必读，双端共享）
+
+- 客户端 drift 库 [lib/data/app_db.dart](../lib/data/app_db.dart)。**drift 命名坑**：表 `Publishes` 生成的数据类是 `Publishe`（去尾 s）。测试用 `AppDb(NativeDatabase.memory(), clock: () => fakeNow)` 注入时钟。
+- 同步文件布局：`manifest.json`（workspaces/collections/requests 元数据/environments 与 globals 的 vars 内联/tombstones）+ 每请求一个 `requests/<id>.json`（headers/params/bodyMode/body/description）。服务端 store 直接读写同一布局，manage API 写入即出现在 manifest。
+- `KvEntry.toJson` 的 `enabled`/`secret` 是 **bool**，禁止写成字符串（曾因此导入即崩，postman_codec 已修复并有测试锁定）。
+- 时间戳一律 Unix 毫秒；sync 设置值是字符串 `'true'/'false'`（不是 '1'/'0'），`reloadConfig` 按 `!= 'false'` 判定。
+- 冲突语义：请求 body 走 diff3 按块裁决，环境/globals 整体二选一；**resolveConflict 裁决后必须把 sync base 重置为远端快照**，否则下一轮 pull 会再次 diff3 出同一冲突（真实 bug，勿回退）。
+- 墓碑语义：本地 updateAt 晚于 base 的编辑会**复活**被删记录（新编辑赢删除）；墓碑保留 90 天。
+- 同步引擎测试注入：`SyncEngine(db, storeOverride: fakeStore)`，先 `init()` 再 `requestSync('manual')`；autoSync=false 只拦非 manual。
+
+## gRPC 架构（lib/grpc/，全部手写、无 protoc 依赖）
+
+- 方法选择两条路：工作空间上传 .proto（proto_parser.dart）或服务器反射（reflection_client.dart，v1alpha 失败自动退 v1）。反射得到的**方法列表**缓存在 settings（grpcReflectMethodsKey），**schema 不持久化**——每次发送重新反射。
+- **descriptor 合并后才解析引用**：decodeFileDescriptor 只注册，跨文件类型与 map_entry 转换必须在全量合并后调 `resolveSchemaReferences(schema)`。
+- 请求存储契约：method='GRPC'，url=目标 host:port，body=JSON 序列化的 GrpcCallConfig（target/service/method/inputType/outputType/body 或 rawMessage/clientStreaming/serverStreaming/schemaSource）。rawMessage 保留非法 JSON 原文。
+- 动态编解码（dynamic_message.dart）：64 位整数一律字符串（含 sint64）；bytes 用 base64；enum 用名字；proto3 零值不上线。负 int64 varint 是 10 字节，readVarint 守卫是 `shift > 63`。
+- 只支持 unary + server streaming；client/bidi streaming 显式报错。
+- 真机冒烟先例：`grpc.NewServer()` + `health.NewServer()` + `reflection.Register`，Dart 侧 `dart run` 直接调 GrpcRunner（grpc 包纯 Dart，不依赖 Flutter）。
+
+## UI
+
+三栏布局参考 GaDou，主题 token 参考 onenote，主色 Postman 橙 `#FF6C37`（[lib/ui/theme.dart](../lib/ui/theme.dart) MethodColors）。编辑器 `_MonoArea` 以 updateAt 作 key，防抖 500ms 才落库，非法 JSON 期间靠 rawMessage/原文保真。
