@@ -31,6 +31,7 @@ Future<void> main() async {
   await sync.init();
   final state = AppState(db, sync);
   await state.init();
+  await state.manageApi.reload();
   activeWindowSession?.onCloseFlush = state.flushPendingSave;
   final bg = BgState(db);
   await bg.init();

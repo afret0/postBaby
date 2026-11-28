@@ -17,6 +17,7 @@ import '../postman/postman_codec.dart';
 import '../publish/docs_auto_sync.dart';
 import '../snippet/snippet_gen.dart';
 import '../sync/sync_engine.dart';
+import 'manage_server.dart';
 
 class AppState extends ChangeNotifier {
   AppState(this.db, this.sync) {
@@ -28,6 +29,7 @@ class AppState extends ChangeNotifier {
   final AppDb db;
   final SyncEngine sync;
   late final DocsAutoSync docsAutoSync;
+  late final ManageServer manageApi = ManageServer(this);
   final RequestRunner runner = RequestRunner();
   final GrpcRunner grpcRunner = GrpcRunner();
 
@@ -1043,6 +1045,7 @@ class AppState extends ChangeNotifier {
     _toastTimer?.cancel();
     docsAutoSync.dispose();
     sync.removeListener(_onSyncChanged);
+    unawaited(manageApi.stop());
     runner.close();
     super.dispose();
   }

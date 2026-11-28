@@ -52,6 +52,14 @@ go run . -migrate-from sqlite -migrate-from-dsn a.db -migrate-to mysql -migrate-
 - 手动排序（2026-11-28）：workspaces/collections/requests/environments 都有可空 `sortKey`，查询按 `sortKey ASC（SQLite NULL 排最前）, createAt ASC`；sortKey 本就在 manifest 里，排序改动自动跨设备同步，**不需要改服务端**。`reorderCollection/reorderRequest(id, target)` 语义：target 是移动后的最终下标（右键菜单传 index±1，拖动传解析出的落点），把全部兄弟归一化为 0..n-1（沿用 postman_codec 导入的先例），只写位置变化的行（bump updateAt + 记历史），越界/同位/不存在返回 false 不写库。`AppState.moveRequestTo` 必须先 `flushPendingSave()` 再排序，排序后**无条件**用重载列表刷新 openRequest——防抖落库与排序可能同毫秒，按 updateAt 差异判断会漏刷新导致旧 sortKey 回滚（真实 bug，test/reorder_collapse_test.dart 锁定）。
 - 历史版本（仅本机，2026-11-28）：`HistoryEntries` 表（drift 坑：表名 `Histories` 会生成 `Historie`，故命名 `HistoryEntries`）；**每条=改动后的全量内容快照（后像），delete 条目存删除前内容**；内容比对排除 updateAt（jsonEncode 相等不记录），全部写入口与 applyRemote* 都收口在 `_recordHistory`/`_recordSave`；wipeForRebuild 不记（内部重建）。不进 manifest、不参与同步。清理在启动 + 每次写入顺带跑 `purgeHistory`：默认 90 天 / 200 MB（settings `historyRetentionDays`/`historyMaxMb`，设置页可改，上限 3650 天 / 2048 MB），超限全局最旧优先淘汰。回滚 `restoreHistory`：先自动恢复缺失上级（用其最新历史）→ 当前内容与最新条目不同则先补记当前 → 写回并刷新 updateAt（作为新编辑同步、清墓碑，沿用「新编辑赢删除」）→ 追加新版本条目。`test/history_test.dart` 锁定以上语义。
 
+## 本地 manage API（postbaby-sync skill 通道，2026-11-28）
+
+- [lib/state/manage_server.dart](../lib/state/manage_server.dart)（ManageServer，AppState 持单例 `manageApi`，main.dart 在 state.init() 后 `reload()`）：应用内嵌 loopback HTTP 服务，**只绑 127.0.0.1**，默认端口 8788，无鉴权（Host 头必须是 127.0.0.1/localhost 否则 403；body 上限 8MB）。开关/端口 settings `manageApiEnabled`/`manageApiPort`（'true'/'false' 惯例；端口合法域 1024-65535，非法回退 8788），设置页「本地接口」区可改，保存即 reload。**release 包必须有 network.server entitlement**（见下「macOS 沙盒网络」）。
+- 路由与 Go 服务端 manage API 同形：`GET /api/manage/tree`（workspaces/collections/requests 元数据，folderPath 是 JSON 字符串数组、`'[]'` 省略；**url/method 在 tree 元数据里，不在请求 payload**）、`GET /api/manage/requests/{id}`（payload：headers/params/bodyMode/body/description/examples）、`PUT /api/manage/requests`（upsert：给 id 且存在→更新，给 id 不存在→按该 id 创建，id 空→按 collectionId+folderPath+name 匹配）、`DELETE /api/manage/records`（仅 workspace|collection|request）。内容未变的 PUT 不写库不 bump updateAt，回 `{unchanged:true}`。
+- 写入走 AppDb（记历史）→ `refreshAfterSync()` + `requestSync('manageApi')`，**由应用既有同步通道推服务端，脚本不需要任何服务端凭证**；autoSync=false 时只写本地（同手动编辑语义）。
+- 消费方：keke `infrastructure/script/postbaby_sync.py` + skill `postbaby-sync`（原 postman-sync 改名）。proto 生成的 response 示例固定 id `proto-<requestId>`、名「proto 示例」，脚本只替换这条、保留手写示例；用户 UI 改名不覆盖。
+- 测试注入缝：`ManageServer.reload(portOverride: 0)` 绑临时端口（沿用 SyncEngine storeOverride 先例）；`test/manage_server_test.dart` 锁定 upsert/unchanged/403/示例合并语义。
+
 ## gRPC 架构（lib/grpc/，全部手写、无 protoc 依赖）
 
 - 方法选择两条路：工作空间上传 .proto（proto_parser.dart）或服务器反射（reflection_client.dart，v1alpha 失败自动退 v1）。反射得到的**方法列表**缓存在 settings（grpcReflectMethodsKey），**schema 不持久化**——每次发送重新反射。
@@ -77,6 +85,8 @@ go run . -migrate-from sqlite -migrate-from-dsn a.db -migrate-to mysql -migrate-
 ## macOS 沙盒网络
 
 macOS 两份 entitlements 必须含 `com.apple.security.network.client`（出站网络）：缺它时 release 包 Dart HTTP 全被沙盒拒（`SocketConnection failed, errno=1`，连本机代理都连不上），debug 因 Flutter 工具链临时注入 entitlement 而联网正常，**不能用 debug 验证联网功能**。2026-11-28 已修复（模板默认值曾缺失）。
+
+`Release.entitlements` 还必须含 `com.apple.security.network.server`（监听入站，DebugProfile 模板默认有、Release 默认没有）：缺它时本地 manage API bind 被沙盒静默拒——**应用进程活着但 curl 连接直接失败（HTTP 000）**，2026-11-28 本地 manage API 上线当天实测踩到并补上。
 
 ## UI
 

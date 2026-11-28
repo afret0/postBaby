@@ -383,6 +383,11 @@ class AppDb extends _$AppDb {
   static const requestTimeoutSecKey = 'requestTimeoutSec';
   static const followRedirectsKey = 'followRedirects';
   static const autoSaveKey = 'autoSave';
+  static const manageApiEnabledKey = 'manageApiEnabled';
+  static const manageApiPortKey = 'manageApiPort';
+  static const defaultManageApiPort = 8788;
+  static const manageApiPortMin = 1024;
+  static const manageApiPortMax = 65535;
   static const docsServerUrlKey = 'docsServerUrl';
   static const docsServerTokenKey = 'docsServerToken';
   static const docsPublishKeyPrefix = 'docsPublish:';
@@ -669,25 +674,41 @@ class AppDb extends _$AppDb {
   }
 
   Future<String> createRequest(String collectionId,
-      {String name = 'New Request',
+      {String? id,
+      String name = 'New Request',
       String method = 'GET',
-      String url = ''}) async {
-    final id = _uuid.v4();
+      String url = '',
+      String headers = '[]',
+      String params = '[]',
+      String bodyMode = 'none',
+      String body = '',
+      String description = '',
+      String examples = '[]',
+      String folderPath = '[]'}) async {
+    final requestId = id ?? _uuid.v4();
     final now = clock();
     await into(requests).insert(RequestsCompanion.insert(
-      id: id,
+      id: requestId,
       collectionId: collectionId,
       name: name,
       method: Value(method),
       url: Value(url),
+      headers: Value(headers),
+      params: Value(params),
+      bodyMode: Value(bodyMode),
+      body: Value(body),
+      description: Value(description),
+      examples: Value(examples),
+      folderPath: Value(folderPath),
       createAt: now,
       updateAt: now,
     ));
-    final created =
-        await (select(requests)..where((t) => t.id.equals(id))).getSingle();
+    final created = await (select(requests)
+          ..where((t) => t.id.equals(requestId)))
+        .getSingle();
     await _recordHistory(
-        kindRequest, id, name, historyOpCreate, _reqContent(created));
-    return id;
+        kindRequest, requestId, name, historyOpCreate, _reqContent(created));
+    return requestId;
   }
 
   Future<void> saveRequest(Request req) async {

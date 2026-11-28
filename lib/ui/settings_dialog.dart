@@ -83,6 +83,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
     if (key.startsWith('sync')) {
       await sync.reloadConfig();
     }
+    if (key == AppDb.manageApiEnabledKey ||
+        key == AppDb.manageApiPortKey) {
+      await state.manageApi.reload();
+    }
     if (key == AppDb.historyRetentionDaysKey ||
         key == AppDb.historyMaxMbKey) {
       await db.purgeHistory();
@@ -319,6 +323,31 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                           },
                         ),
                         _syncActionsRow(tokens),
+                        const SectionLabel('本地接口'),
+                        _switchRow(
+                          label: 'manage API（供插件写入）',
+                          value: settings[AppDb.manageApiEnabledKey] !=
+                              'false',
+                          onChanged: (value) => _save(
+                              AppDb.manageApiEnabledKey,
+                              value ? 'true' : 'false'),
+                        ),
+                        _fieldRow(
+                          label: '监听端口（仅 127.0.0.1）',
+                          controller: _controller(AppDb.manageApiPortKey,
+                              '${AppDb.defaultManageApiPort}'),
+                          onSubmitted: (value) {
+                            final parsed = int.tryParse(value);
+                            if (parsed == null ||
+                                parsed < AppDb.manageApiPortMin ||
+                                parsed > AppDb.manageApiPortMax) {
+                              state.showToast(
+                                  '端口需要是 ${AppDb.manageApiPortMin}-${AppDb.manageApiPortMax} 的整数');
+                              return;
+                            }
+                            _save(AppDb.manageApiPortKey, '$parsed');
+                          },
+                        ),
                         const SectionLabel('文档服务'),
                         _fieldRow(
                           label: '服务端地址',
