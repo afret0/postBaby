@@ -57,6 +57,12 @@ go run . -migrate-from sqlite -migrate-from-dsn a.db -migrate-to mysql -migrate-
 - 只支持 unary + server streaming；client/bidi streaming 显式报错。
 - 真机冒烟先例：`grpc.NewServer()` + `health.NewServer()` + `reflection.Register`，Dart 侧 `dart run` 直接调 GrpcRunner（grpc 包纯 Dart，不依赖 Flutter）。
 
+## 文档发布与自动更新（2026-11-28）
+
+- 发布记录 `Publishes` 表**仅本机不同步**；手动发布/取消在 [lib/ui/publish_dialog.dart](../lib/ui/publish_dialog.dart)。
+- 自动更新 [lib/publish/docs_auto_sync.dart](../lib/publish/docs_auto_sync.dart)（DocsAutoSync，AppState 持单例）：本地改动 5s 防抖、同步落定（syncSettled）立即触发；**先查 allPublishes() 为空就不 arm timer**（否则 widget 测试报 pending timer）。指纹 = sha256(导出 json + '\n' + 文档名 + '\n' + 密码)，存 settings `docsPublish:<collectionId>`；手动发布成功要播种指纹、取消发布要清空（否则下一轮重复推）。指纹不变跳过；推送失败**不存指纹**留待下次触发重试；401 清 docsServerToken 静默停（无存储密码可重登，需用户回发布弹窗重新登录）；孤儿发布行（集合已删）顺手 removePublish，deleteCollection 同时清指纹 key。全程静默无 toast。`test/docs_auto_sync_test.dart` 锁定。
+- 文档页 [server/web/docs.html](../server/web/docs.html)：三栏 Postman 式（左导航树+搜索+scroll-spy，中详情，右每请求代码示例卡）；语言下拉全局联动，localStorage `pbDocsLang`。23 语言生成器是 [lib/snippet/snippet_gen.dart](../lib/snippet/snippet_gen.dart) 的 **JS 手工镜像** [server/web/docs_snippets.js](../server/web/docs_snippets.js)（`GET /assets/docs_snippets.js`，node 可 require 做双端 parity 对拍）——**改 Dart 生成器必须同步改 JS 版**，输入归一化（enabled 过滤/json pretty 2 空格/自动 Content-Type/formdata 不补）两边一致。gRPC 请求渲染 GrpcCallConfig 字段+流模式徽章，不出代码示例。`{{var}}` 高亮、JSON 语法高亮、密码门/404/空态齐全；改页面必须重新部署服务端（go:embed）。
+
 ## 交付流程（项目级授权，2026-11-28 用户明确）
 
 每次任务完成后自动安装并重启运行，无需逐次询问：`flutter build macos --release` → 若有旧进程先 `pgrep -x postbaby` 找到 PID 精确 kill → `rm -rf /Applications/postbaby.app && cp -R build/macos/Build/Products/Release/postbaby.app /Applications/` → `open /Applications/postbaby.app` → `pgrep -x postbaby` 验证存活。
@@ -87,7 +93,8 @@ Header 预设（2026-11-28 用户确认：按工作空间各一份、同名覆�
 
 ## Postman 迁移（2026-11-28 一次性完成）
 
-用户 Postman 账号数据已全量迁入本机 mac 库（3 空间 guoguo/uki/waterfowl、57 集合、926 请求、9 环境；My Workspace 后被用户删除）。2026-11-28 第二轮重迁补上文件夹层级（552 条请求带 folderPath，同 id 幂等覆盖，顺带修复旧展平 sortKey 重复）。工具与原始导出留在会话 `90669f1d-434f-4cad-87ff-acbebc14189b/files/`（fetch_postman.py + postman_export/ + migrate_postman.dart + postbaby_backup*.sqlite）。可复用事实：
+用户 Postman 账号数据已全量迁入本机 mac 库（3 空间 guoguo/uki/waterfowl、57 集合、926 请求、9 环境；My Workspace 后被用户删除）。2026-11-28 第二轮重迁补上文件夹层级（552 条请求带 folderPath，同 id 幂等覆盖，顺带修复旧展平 sortKey 重复）。工具与原始导出留在会话 `90669f1d-434f-4cad-87ff-acbebc14189b/files/`（fetch_postman.py + postman_export/ + migrate_postman.dart + url_prefix_fix.dart + postbaby_backup*.sqlite）。可复用事实：
+- URL 前缀批处理（2026-11-28，用户确认 http/https 都替换）：926 条请求 url 统一 `{{http://}}` 前缀（842 无前缀直加、78 http:// 与 5 https:// 硬编码替换、1 已带跳过）；**https 硬编码替换后实际 scheme 跟随 globals `http://` 变量值**（globals 已有 key `http://` value `http://`）。走 `db.saveRequest` 收口记 925 条历史（可回滚），备份 postbaby_backup_pre_urlfix.sqlite。
 
 - Postman API key 在 `~/Downloads/postman-key`（PMAK-，别回显）；`GET /globals` 是 404（公开 API 无 globals 端点）；空间列表可能含已删集合（拉取按 404 跳过）。
 - 迁移 id 用 uuidv5(URL ns, 'postbaby-migrate:<kind>:<postmanId>')，重跑幂等；写入走 applyRemote*（与 UI 导入同链路）。
