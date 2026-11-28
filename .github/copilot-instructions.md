@@ -38,6 +38,7 @@ go run . -migrate-from sqlite -migrate-from-dsn a.db -migrate-to mysql -migrate-
 
 - 客户端 drift 库 [lib/data/app_db.dart](../lib/data/app_db.dart)。**drift 命名坑**：表 `Publishes` 生成的数据类是 `Publishe`（去尾 s）。测试用 `AppDb(NativeDatabase.memory(), clock: () => fakeNow)` 注入时钟。
 - 同步文件布局：`manifest.json`（workspaces/collections/requests 元数据/environments 与 globals 的 vars 内联/tombstones）+ 每请求一个 `requests/<id>.json`（headers/params/bodyMode/body/description）。服务端 store 直接读写同一布局，manage API 写入即出现在 manifest。
+- 文件夹（2026-11-28，分组树方案，用户确认）：**无独立文件夹实体**，`Requests.folderPath` 存 JSON 字符串数组（如 `'["internal","sub"]'`，默认 `'[]'`=集合根），schema 3 加列。属请求 **meta**（进 manifest 请求元数据，`'[]'` 时省略保持老 manifest 兼容；服务端 mRequest.FolderPath 透传），冲突时跟 name/sortKey 一样整体按 updateAt 裁决，不参与 body diff3。UI [lib/ui/folder_tree.dart](../lib/ui/folder_tree.dart) `buildFolderTree` 按路径首现序建树（children 是 FolderNode|Request 混合列表，根请求与文件夹交错保序），home_page 递归渲染；折叠状态 settings `folderCollapsed:<collectionId>/<path>`（仅本机，删集合时 like 前缀清理）。Postman 导入保层级、导出按路径重建嵌套 item（test/postman_codec_test + folder_tree_test 锁定）。**历史坑**：旧展平版 `_walkItems` 递归后父层 order 不同步导致 sortKey 重复，已改为 add 时取 `requests.length`。
 - `KvEntry.toJson` 的 `enabled`/`secret` 是 **bool**，禁止写成字符串（曾因此导入即崩，postman_codec 已修复并有测试锁定）。
 - 时间戳一律 Unix 毫秒；sync 设置值是字符串 `'true'/'false'`（不是 '1'/'0'），`reloadConfig` 按 `!= 'false'` 判定。
 - 冲突语义：请求 body 走 diff3 按块裁决，环境/globals 整体二选一；**resolveConflict 裁决后必须把 sync base 重置为远端快照**，否则下一轮 pull 会再次 diff3 出同一冲突（真实 bug，勿回退）。
@@ -79,7 +80,7 @@ macOS 两份 entitlements 必须含 `com.apple.security.network.client`（出站
 
 ## Postman 迁移（2026-11-28 一次性完成）
 
-用户 Postman 账号数据已全量迁入本机 mac 库（3 空间 guoguo/uki/waterfowl、57 集合、926 请求、9 环境；原 My Workspace 保留）。工具与原始导出留在会话 `90669f1d-434f-4cad-87ff-acbebc14189b/files/`（fetch_postman.py + postman_export/ + migrate_postman.dart + postbaby_backup.sqlite）。可复用事实：
+用户 Postman 账号数据已全量迁入本机 mac 库（3 空间 guoguo/uki/waterfowl、57 集合、926 请求、9 环境；My Workspace 后被用户删除）。2026-11-28 第二轮重迁补上文件夹层级（552 条请求带 folderPath，同 id 幂等覆盖，顺带修复旧展平 sortKey 重复）。工具与原始导出留在会话 `90669f1d-434f-4cad-87ff-acbebc14189b/files/`（fetch_postman.py + postman_export/ + migrate_postman.dart + postbaby_backup*.sqlite）。可复用事实：
 
 - Postman API key 在 `~/Downloads/postman-key`（PMAK-，别回显）；`GET /globals` 是 404（公开 API 无 globals 端点）；空间列表可能含已删集合（拉取按 404 跳过）。
 - 迁移 id 用 uuidv5(URL ns, 'postbaby-migrate:<kind>:<postmanId>')，重跑幂等；写入走 applyRemote*（与 UI 导入同链路）。
