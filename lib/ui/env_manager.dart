@@ -284,6 +284,7 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
                               key: ValueKey(
                                   'env:${_globalsSelected ? 'globals' : _selectedEnvId}'),
                               entries: _currentVars,
+                              varsOf: state.effectiveVars,
                               onChanged: (vars) {
                                 _draftVars = vars;
                               },

@@ -1,5 +1,11 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+
+import '../http/variable_resolver.dart';
 import 'theme.dart';
 
 class MethodBadge extends StatelessWidget {
@@ -115,6 +121,9 @@ class PbVarEditingController extends TextEditingController {
 
   static final _varPattern = RegExp(r'\{\{[^{}]*\}\}');
 
+  static Iterable<RegExpMatch> varMatches(String text) =>
+      _varPattern.allMatches(text);
+
   @override
   TextSpan buildTextSpan({
     required BuildContext context,
@@ -146,6 +155,234 @@ class PbVarEditingController extends TextEditingController {
       spans.add(TextSpan(text: content.substring(start)));
     }
     return TextSpan(style: style, children: spans);
+  }
+}
+
+class PbVarHover extends StatefulWidget {
+  const PbVarHover({
+    super.key,
+    required this.controller,
+    required this.varsOf,
+    required this.child,
+  });
+
+  final TextEditingController controller;
+  final Map<String, String> Function() varsOf;
+  final Widget child;
+
+  @override
+  State<PbVarHover> createState() => _PbVarHoverState();
+}
+
+class _PbVarHoverState extends State<PbVarHover> {
+  static const _wait = Duration(milliseconds: 600);
+
+  Timer? _timer;
+  OverlayEntry? _entry;
+  String? _pendingRaw;
+  String? _shownRaw;
+  Offset _anchor = Offset.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_hide);
+  }
+
+  @override
+  void didUpdateWidget(covariant PbVarHover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_hide);
+      widget.controller.addListener(_hide);
+      _hide();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_hide);
+    _timer?.cancel();
+    _entry?.remove();
+    _entry = null;
+    super.dispose();
+  }
+
+  void _hide() {
+    _timer?.cancel();
+    _timer = null;
+    _pendingRaw = null;
+    _shownRaw = null;
+    _entry?.remove();
+    _entry = null;
+  }
+
+  RenderEditable? _findEditable() {
+    final root = context.findRenderObject();
+    if (root == null) {
+      return null;
+    }
+    RenderEditable? found;
+    void visit(RenderObject node) {
+      if (found != null) {
+        return;
+      }
+      if (node is RenderEditable) {
+        found = node;
+        return;
+      }
+      node.visitChildren(visit);
+    }
+
+    visit(root);
+    return found;
+  }
+
+  static String _nameOf(String raw) => raw.substring(2, raw.length - 2).trim();
+
+  void _onHover(PointerHoverEvent event) {
+    final editable = _findEditable();
+    if (editable == null) {
+      _hide();
+      return;
+    }
+    final text = widget.controller.text;
+    final offset = editable.getPositionForPoint(event.position).offset;
+    final local = editable.globalToLocal(event.position);
+    RegExpMatch? hit;
+    for (final match in PbVarEditingController.varMatches(text)) {
+      if (offset < match.start || offset > match.end) {
+        continue;
+      }
+      final left = editable
+          .getLocalRectForCaret(TextPosition(offset: match.start))
+          .left;
+      final right = editable
+          .getLocalRectForCaret(TextPosition(offset: match.end))
+          .left;
+      if (local.dx >= left && local.dx < right) {
+        hit = match;
+        break;
+      }
+    }
+    if (hit == null || _nameOf(hit.group(0)!).isEmpty) {
+      _hide();
+      return;
+    }
+    final raw = hit.group(0)!;
+    if (_shownRaw == raw || _pendingRaw == raw) {
+      return;
+    }
+    _hide();
+    _pendingRaw = raw;
+    _anchor = event.position;
+    _timer = Timer(_wait, () => _show(raw));
+  }
+
+  void _show(String raw) {
+    if (!mounted || _pendingRaw != raw) {
+      return;
+    }
+    _pendingRaw = null;
+    _shownRaw = raw;
+    final name = _nameOf(raw);
+    final resolution = VarResolver(widget.varsOf()).resolve(raw);
+    final message = resolution.unresolved.contains(name)
+        ? '「$name」未定义'
+        : resolution.text;
+    final anchor = _anchor;
+    _entry = OverlayEntry(
+      builder: (context) => _VarHoverBubble(
+        anchor: anchor,
+        screen: MediaQuery.sizeOf(context),
+        message: message,
+      ),
+    );
+    Overlay.of(context).insert(_entry!);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onHover: _onHover,
+      onExit: (_) => _hide(),
+      child: widget.child,
+    );
+  }
+}
+
+class _VarHoverBubble extends StatefulWidget {
+  const _VarHoverBubble({
+    required this.anchor,
+    required this.screen,
+    required this.message,
+  });
+
+  final Offset anchor;
+  final Size screen;
+  final String message;
+
+  @override
+  State<_VarHoverBubble> createState() => _VarHoverBubbleState();
+}
+
+class _VarHoverBubbleState extends State<_VarHoverBubble> {
+  final GlobalKey _boxKey = GlobalKey();
+  Offset? _position;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      final box = _boxKey.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null) {
+        return;
+      }
+      double place(double anchor, double extent, double screenExtent) {
+        final maxPos = math.max(spaceSm, screenExtent - extent - spaceSm);
+        return math.min(math.max(anchor, spaceSm), maxPos);
+      }
+
+      setState(() {
+        _position = Offset(
+          place(widget.anchor.dx + 12, box.size.width, widget.screen.width),
+          place(widget.anchor.dy + 18, box.size.height, widget.screen.height),
+        );
+      });
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final decoration = theme.tooltipTheme.decoration ??
+        BoxDecoration(
+          color: theme.colorScheme.inverseSurface,
+          borderRadius: BorderRadius.circular(radiusSm),
+        );
+    final style = (theme.tooltipTheme.textStyle ?? const TextStyle()).copyWith(
+      fontFamily: monoFamily,
+      fontFamilyFallback: cjkMonoFallback,
+    );
+    final position =
+        _position ?? Offset(widget.anchor.dx + 12, widget.anchor.dy + 18);
+    return Positioned(
+      left: position.dx,
+      top: position.dy,
+      child: IgnorePointer(
+        child: Container(
+          key: _boxKey,
+          constraints: const BoxConstraints(maxWidth: 480),
+          padding: const EdgeInsets.symmetric(
+              horizontal: spaceSm + 2, vertical: spaceSm - 2),
+          decoration: decoration,
+          child: Text(widget.message, style: style),
+        ),
+      ),
+    );
   }
 }
 

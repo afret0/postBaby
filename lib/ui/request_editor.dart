@@ -277,6 +277,7 @@ class _RequestEditorState extends State<RequestEditor>
                     child: _UrlField(
                       key: ValueKey('url:${request.id}:${request.updateAt}'),
                       url: request.url,
+                      varsOf: state.effectiveVars,
                       onChanged: (url) {
                         state.updateOpenRequest(request.copyWith(url: url));
                       },
@@ -406,6 +407,7 @@ class _RequestEditorState extends State<RequestEditor>
       child: KvEditor(
         key: ValueKey('$kind:${state.requestId}:${state.openRequest?.updateAt}'),
         entries: KvEntry.listFromJson(raw),
+        varsOf: state.effectiveVars,
         onChanged: (entries) => onChanged(KvEntry.listToJson(entries)),
         showDescription: true,
       ),
@@ -461,6 +463,7 @@ class _RequestEditorState extends State<RequestEditor>
                         key: ValueKey(
                             'bodykv:${request.id}:${request.updateAt}'),
                         entries: KvEntry.listFromJson(request.body),
+                        varsOf: state.effectiveVars,
                         onChanged: (entries) {
                           state.updateOpenRequest(
                               request.copyWith(body: KvEntry.listToJson(entries)));
@@ -506,11 +509,13 @@ class _UrlField extends StatefulWidget {
   const _UrlField({
     super.key,
     required this.url,
+    required this.varsOf,
     required this.onChanged,
     required this.onSend,
   });
 
   final String url;
+  final Map<String, String> Function() varsOf;
   final ValueChanged<String> onChanged;
   final VoidCallback onSend;
 
@@ -553,30 +558,34 @@ class _UrlFieldState extends State<_UrlField> {
         const SingleActivator(LogicalKeyboardKey.enter, meta: true):
             widget.onSend,
       },
-      child: TextField(
+      child: PbVarHover(
         controller: _controller,
-        focusNode: _focus,
-        onChanged: widget.onChanged,
-        onSubmitted: (_) => widget.onSend(),
-        textAlignVertical: TextAlignVertical.center,
-        style: TextStyle(
-          fontFamily: monoFamily,
-          fontFamilyFallback: cjkMonoFallback,
-          fontSize: textBody,
-          color: tokens.ink,
-          height: 1.4,
-        ),
-        decoration: InputDecoration(
-          isDense: true,
-          isCollapsed: true,
-          hintText: 'https://api.example.com/{{path}}',
-          hintStyle: TextStyle(color: tokens.inkFaint, fontSize: textBody),
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: spaceMd - 2),
-          filled: false,
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
+        varsOf: widget.varsOf,
+        child: TextField(
+          controller: _controller,
+          focusNode: _focus,
+          onChanged: widget.onChanged,
+          onSubmitted: (_) => widget.onSend(),
+          textAlignVertical: TextAlignVertical.center,
+          style: TextStyle(
+            fontFamily: monoFamily,
+            fontFamilyFallback: cjkMonoFallback,
+            fontSize: textBody,
+            color: tokens.ink,
+            height: 1.4,
+          ),
+          decoration: InputDecoration(
+            isDense: true,
+            isCollapsed: true,
+            hintText: 'https://api.example.com/{{path}}',
+            hintStyle: TextStyle(color: tokens.inkFaint, fontSize: textBody),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: spaceMd - 2),
+            filled: false,
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+          ),
         ),
       ),
     );

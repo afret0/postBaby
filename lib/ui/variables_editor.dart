@@ -9,6 +9,7 @@ class KvEditor extends StatefulWidget {
     super.key,
     required this.entries,
     required this.onChanged,
+    this.varsOf,
     this.keyHint = 'Key',
     this.valueHint = 'Value',
     this.showDescription = false,
@@ -17,6 +18,7 @@ class KvEditor extends StatefulWidget {
 
   final List<KvEntry> entries;
   final ValueChanged<List<KvEntry>> onChanged;
+  final Map<String, String> Function()? varsOf;
   final String keyHint;
   final String valueHint;
   final bool showDescription;
@@ -207,7 +209,7 @@ class _KvEditorState extends State<KvEditor> {
   Widget _cell(TextEditingController controller, String hint,
       {bool obscure = false, bool mono = true}) {
     final tokens = pbOf(context);
-    return TextField(
+    final field = TextField(
       controller: controller,
       obscureText: obscure,
       onChanged: (_) => _emit(),
@@ -229,6 +231,11 @@ class _KvEditorState extends State<KvEditor> {
         focusedBorder: InputBorder.none,
       ),
     );
+    final varsOf = widget.varsOf;
+    if (controller is PbVarEditingController && varsOf != null && !obscure) {
+      return PbVarHover(controller: controller, varsOf: varsOf, child: field);
+    }
+    return field;
   }
 }
 
