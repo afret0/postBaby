@@ -4,12 +4,11 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:nativeapi/nativeapi.dart' show DisplayManager, Rectangle;
-import 'package:window_manager/window_manager.dart';
 
 import 'data/app_db.dart';
 import 'state/app_state.dart';
 import 'state/bg_state.dart';
+import 'state/window_prefs.dart';
 import 'synthetic_paste.dart';
 import 'sync/sync_engine.dart';
 import 'ui/home_page.dart';
@@ -21,32 +20,11 @@ final GlobalKey<NavigatorState> pbNavigatorKey = GlobalKey<NavigatorState>();
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SyntheticPaste.install();
-  if (isDesktopPlatform()) {
-    final window = WindowManager.instance.getCurrent();
-    if (window == null) {
-      developer.log('fail, 取不到当前窗口跳过窗口初始化');
-    } else {
-      final display = DisplayManager.instance.getPrimary();
-      if (display != null) {
-        final workArea = display.workArea;
-        final width = workArea.width < 1280 ? workArea.width * 0.9 : 1280.0;
-        final height = workArea.height < 820 ? workArea.height * 0.9 : 820.0;
-        window.bounds = Rectangle(
-          x: workArea.x + (workArea.width - width) / 2,
-          y: workArea.y + (workArea.height - height) / 2,
-          width: width,
-          height: height,
-        );
-        display.dispose();
-      }
-      window.title = 'postBaby';
-      window.show();
-      window.focus();
-      window.dispose();
-    }
-  }
   final db = AppDb(AppDb.openExecutor());
   await db.ensureDeviceIdentity();
+  if (isDesktopPlatform()) {
+    activeWindowSession = await WindowSession.init(db);
+  }
   final sync = SyncEngine(db);
   await sync.init();
   final state = AppState(db, sync);

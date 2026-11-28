@@ -378,6 +378,8 @@ class AppDb extends _$AppDb {
   static const snippetLangKey = 'snippetLang';
   static const snippetWidthKey = 'paneWidth:snippet';
   static const paneRatioEditorKey = 'paneRatio:editor';
+  static const windowBoundsKey = 'window:bounds';
+  static const windowMaximizedKey = 'window:maximized';
   static const requestTimeoutSecKey = 'requestTimeoutSec';
   static const followRedirectsKey = 'followRedirects';
   static const docsServerUrlKey = 'docsServerUrl';
