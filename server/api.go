@@ -107,9 +107,14 @@ func (s *apiServer) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/docs/{id}/unlock", s.handleDocUnlock)
 	mux.HandleFunc("GET /docs/{id}", s.handleDocPage)
 	mux.HandleFunc("GET /{$}", s.handleIndex)
+	mux.HandleFunc("GET /logo.png", s.handleLogo)
 }
 
 func (s *apiServer) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if strings.Contains(r.Header.Get("Accept"), "text/html") {
+		s.serveIndexPage(w)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]string{
 		"name": "postbaby-server", "docs": "/docs/{id}", "api": "/api/*",
 	})

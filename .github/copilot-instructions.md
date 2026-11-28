@@ -32,6 +32,7 @@ go run . -migrate-from sqlite -migrate-from-dsn a.db -migrate-to mysql -migrate-
   ```
   scratch 可行的前提：docs.html 已 go:embed、服务端无出站 TLS 调用（改代码引入出站 https 时要补 CA）。
 - compose 源文件在仓库 [server/docker-compose.yml](../server/docker-compose.yml)，机器上 `/opt/postbaby/docker-compose.yml` 是它的副本。空库 `GET /api/sync/manifest` 返回 404 属正常（未登录/token 错是 401）。
+- 首页 `GET /` 按 Accept 协商：含 `text/html` 返回内嵌品牌落地页（[server/web/index.html](../server/web/index.html)），否则返回原 JSON `{"name","api","docs"}`（机器契约，勿改）。落地页与 docs.html 共用同一套 CSS token；`server/web/logo.png` 是 `assets/logo.png` 的副本（go:embed 不能跨目录），换 logo 后必须重拷再重新部署。
 
 ## 存储与同步契约（改动前必读，双端共享）
 
