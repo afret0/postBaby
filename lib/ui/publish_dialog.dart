@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../data/app_db.dart';
+import '../publish/docs_auto_sync.dart';
 import '../publish/docs_client.dart';
 import '../state/app_state.dart';
 import 'theme.dart';
@@ -145,6 +146,10 @@ class _PublishDialogState extends State<_PublishDialog> {
         docId: doc.docId,
         password: _docPassword.text,
       );
+      await state.db.setSetting(
+        DocsAutoSync.settingsKey(widget.collection.id),
+        DocsAutoSync.fingerprintOf(collectionJson, name, _docPassword.text),
+      );
       final existing = await state.db.publishFor(widget.collection.id);
       if (!mounted) {
         return;
@@ -183,6 +188,8 @@ class _PublishDialogState extends State<_PublishDialog> {
       final token = await _tokenFor(client, baseUrl);
       await client.deleteDoc(token: token, docId: existing.docId);
       await state.db.removePublish(widget.collection.id);
+      await state.db.setSetting(
+          DocsAutoSync.settingsKey(widget.collection.id), '');
       if (!mounted) {
         return;
       }
@@ -250,6 +257,14 @@ class _PublishDialogState extends State<_PublishDialog> {
                       },
                     ),
                   ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: spaceXs),
+                  child: Text(
+                    '集合内容变化后会自动同步更新该文档',
+                    style:
+                        TextStyle(fontSize: 11, color: tokens.inkFaint),
+                  ),
                 ),
               ],
               if (_error != null)

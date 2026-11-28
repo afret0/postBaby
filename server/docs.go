@@ -12,6 +12,9 @@ import (
 //go:embed web/docs.html
 var docsHTML string
 
+//go:embed web/docs_snippets.js
+var docsSnippetsJS string
+
 func (s *apiServer) handleListDocs(w http.ResponseWriter, r *http.Request) {
 	docs, err := s.st.listDocs(r.Context(), s.currentUser(r).ID)
 	if err != nil {
@@ -101,6 +104,12 @@ func (s *apiServer) handleDocPage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write([]byte(strings.ReplaceAll(docsHTML, "__DOC_ID__", id)))
+}
+
+func (s *apiServer) handleDocsSnippetsJS(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	_, _ = w.Write([]byte(docsSnippetsJS))
 }
 
 func (s *apiServer) handleDocView(w http.ResponseWriter, r *http.Request) {

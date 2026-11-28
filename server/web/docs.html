@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" type="image/png" href="/logo.png">
 <title>postBaby 接口文档</title>
 <style>
 :root {
@@ -10,6 +11,8 @@
   --ink: #1C1917; --ink-muted: #57534E; --ink-faint: #8A857E;
   --hairline: #E7E2D9; --accent: #FF6C37; --accent-text: #C2410C;
   --accent-soft: #FFEDE5;
+  --tok-key: #8250DF; --tok-str: #0A7B4E; --tok-num: #B45309; --tok-lit: #2563EB;
+  --sidebar-w: 280px; --snip-w: 370px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -17,31 +20,61 @@
     --ink: #D9D6CF; --ink-muted: #ABA8A2; --ink-faint: #8F8C87;
     --hairline: #303036; --accent: #FF6C37; --accent-text: #FF9A6B;
     --accent-soft: #2E2118;
+    --tok-key: #C4A5FF; --tok-str: #7CD9A8; --tok-num: #F0B36B; --tok-lit: #8AB8FF;
   }
 }
 * { box-sizing: border-box; margin: 0; }
+html { scroll-behavior: smooth; }
 body {
   background: var(--paper); color: var(--ink);
   font: 14px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-  padding: 32px 16px 64px;
 }
-.wrap { max-width: 880px; margin: 0 auto; }
-h1 { font-size: 22px; margin-bottom: 4px; }
-.meta { color: var(--ink-faint); font-size: 12px; margin-bottom: 24px; }
-.brand { color: var(--accent-text); font-weight: 700; font-size: 13px; letter-spacing: .5px; }
-.card {
-  background: var(--surface); border: 1px solid var(--hairline);
-  border-radius: 12px; margin-bottom: 12px; overflow: hidden;
+button, select, input { font: inherit; color: inherit; }
+a { color: inherit; text-decoration: none; }
+
+.sidebar {
+  position: fixed; inset: 0 auto 0 0; width: var(--sidebar-w);
+  background: var(--surface); border-right: 1px solid var(--hairline);
+  display: flex; flex-direction: column; z-index: 30;
 }
-.head {
-  display: flex; align-items: center; gap: 12px; padding: 12px 16px;
-  cursor: pointer; user-select: none;
+.side-head { padding: 18px 16px 12px; border-bottom: 1px solid var(--hairline); }
+.brand { display: flex; align-items: center; gap: 8px; color: var(--accent-text); font-weight: 700; font-size: 13px; letter-spacing: .5px; }
+.brand img { width: 22px; height: 22px; border-radius: 5px; }
+.doc-name { font-size: 16px; font-weight: 700; margin-top: 10px; word-break: break-all; }
+.doc-meta { color: var(--ink-faint); font-size: 11.5px; margin-top: 2px; }
+.search-box { padding: 10px 12px; border-bottom: 1px solid var(--hairline); }
+.search-box input {
+  width: 100%; padding: 7px 10px; border: 1px solid var(--hairline);
+  border-radius: 8px; background: var(--surface-alt); font-size: 12.5px; outline: none;
 }
-.head:hover { background: var(--surface-alt); }
+.search-box input:focus { border-color: var(--accent); }
+.nav { flex: 1; overflow-y: auto; padding: 8px 8px 24px; }
+.nav-empty { color: var(--ink-faint); font-size: 12px; text-align: center; padding: 20px 8px; display: none; }
+.folder-head {
+  display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+  font-size: 12.5px; font-weight: 600; color: var(--ink-muted);
+  cursor: pointer; user-select: none; border-radius: 6px;
+}
+.folder-head:hover { background: var(--surface-alt); }
+.caret { font-size: 10px; color: var(--ink-faint); width: 12px; transition: transform .12s; }
+.folder.open > .folder-head .caret { transform: rotate(90deg); }
+.folder-children { display: none; padding-left: 14px; }
+.folder.open > .folder-children { display: block; }
+.nav.searching .folder-children { display: block; }
+.nav-req {
+  display: flex; align-items: center; gap: 8px; padding: 5px 8px;
+  border-radius: 6px; font-size: 12.5px; border-left: 3px solid transparent;
+}
+.nav-req:hover { background: var(--surface-alt); }
+.nav-req.active { background: var(--accent-soft); border-left-color: var(--accent); }
+.nav-req .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hidden { display: none !important; }
+
 .method {
-  font: 700 11px/1 ui-monospace, Menlo, Consolas, monospace;
-  padding: 4px 8px; border-radius: 6px; min-width: 52px; text-align: center;
+  font: 700 10.5px/1 ui-monospace, Menlo, Consolas, monospace;
+  padding: 3px 6px; border-radius: 5px; min-width: 44px; text-align: center; flex-shrink: 0;
 }
+.method.big { font-size: 12px; padding: 5px 10px; min-width: 56px; border-radius: 6px; }
 .m-GET { color: #16A34A; background: rgba(34,197,94,.12); }
 .m-POST { color: #D97706; background: rgba(245,158,11,.14); }
 .m-PUT { color: #2563EB; background: rgba(59,130,246,.12); }
@@ -50,129 +83,536 @@ h1 { font-size: 22px; margin-bottom: 4px; }
 .m-HEAD { color: #0D9488; background: rgba(20,184,166,.12); }
 .m-OPTIONS { color: #64748B; background: rgba(148,163,184,.14); }
 .m-GRPC { color: var(--accent-text); background: var(--accent-soft); }
-.name { font-weight: 600; flex-shrink: 0; }
-.url {
-  font: 12px ui-monospace, Menlo, Consolas, monospace; color: var(--ink-muted);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+@media (prefers-color-scheme: dark) {
+  .m-GET { color: #6EE7A0; } .m-POST { color: #FBBF24; } .m-PUT { color: #93C5FD; }
+  .m-PATCH { color: #D8B4FE; } .m-DELETE { color: #FCA5A5; } .m-HEAD { color: #5EEAD4; }
+  .m-OPTIONS { color: #CBD5E1; }
 }
-.detail { border-top: 1px solid var(--hairline); padding: 16px; display: none; }
-.card.open .detail { display: block; }
-.sec { font-size: 11px; font-weight: 700; letter-spacing: 1px; color: var(--ink-faint); margin: 14px 0 6px; text-transform: uppercase; }
+
+.main { margin-left: var(--sidebar-w); padding: 24px 28px 120px; max-width: 1240px; }
+.card { background: var(--surface); border: 1px solid var(--hairline); border-radius: 12px; }
+.intro { padding: 18px 20px; margin-bottom: 20px; }
+.intro .intro-title { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+.intro .desc { margin-top: 8px; }
+.folder-heading { color: var(--ink); line-height: 1.4; scroll-margin-top: 16px; }
+h1.folder-heading { font-size: 20px; font-weight: 700; margin: 34px 0 14px; padding-bottom: 10px; border-bottom: 1px solid var(--hairline); }
+h2.folder-heading { font-size: 16px; font-weight: 700; margin: 26px 0 12px; }
+h3.folder-heading { font-size: 14px; font-weight: 600; margin: 22px 0 10px; }
+h4.folder-heading, h5.folder-heading, h6.folder-heading { font-size: 13px; font-weight: 600; margin: 18px 0 10px; color: var(--ink-muted); }
+.main > .folder-heading:first-child { margin-top: 0; }
+
+.req { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--snip-w); gap: 14px; align-items: start; margin-bottom: 22px; scroll-margin-top: 16px; }
+.req-main { min-width: 0; overflow: hidden; }
+.req-head { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; }
+.req-head h2 { font-size: 16px; word-break: break-all; }
+.req-path { color: var(--ink-faint); font-size: 11px; padding: 0 16px 6px; }
+.url-row { display: flex; gap: 8px; align-items: stretch; padding: 0 16px 12px; }
+.url-block {
+  flex: 1; margin: 0; background: var(--surface-alt); border: 1px solid var(--hairline);
+  border-radius: 8px; padding: 8px 10px;
+  font: 12px/1.6 ui-monospace, Menlo, Consolas, monospace;
+  word-break: break-all; white-space: pre-wrap; user-select: text;
+}
+.req-detail { border-top: 1px solid var(--hairline); padding: 14px 16px 16px; }
+.sec { font-size: 11px; font-weight: 700; letter-spacing: 1px; color: var(--ink-faint); margin: 16px 0 6px; text-transform: uppercase; display: flex; align-items: center; gap: 8px; }
 .sec:first-child { margin-top: 0; }
-pre {
+.desc { color: var(--ink-muted); white-space: pre-wrap; user-select: text; font-size: 13px; }
+pre.code {
   background: var(--surface-alt); border: 1px solid var(--hairline);
   border-radius: 8px; padding: 12px; overflow-x: auto;
-  font: 12px/1.55 ui-monospace, Menlo, Consolas, monospace;
+  font: 12px/1.65 ui-monospace, Menlo, Consolas, monospace;
   white-space: pre-wrap; word-break: break-all; user-select: text;
 }
 table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 td, th { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--hairline); vertical-align: top; }
+tr:last-child td { border-bottom: none; }
 th { color: var(--ink-faint); font-weight: 600; font-size: 11px; }
-td.k { font-family: ui-monospace, Menlo, monospace; width: 30%; }
+td.k { font-family: ui-monospace, Menlo, monospace; width: 28%; word-break: break-all; }
 td.v { font-family: ui-monospace, Menlo, monospace; word-break: break-all; }
-.desc { color: var(--ink-muted); white-space: pre-wrap; user-select: text; }
-.gate {
-  max-width: 360px; margin: 96px auto; background: var(--surface);
-  border: 1px solid var(--hairline); border-radius: 12px; padding: 28px;
+td.d { color: var(--ink-muted); }
+.var { color: var(--accent-text); font-weight: 600; }
+.tok-key { color: var(--tok-key); } .tok-str { color: var(--tok-str); }
+.tok-num { color: var(--tok-num); } .tok-lit { color: var(--tok-lit); }
+
+.copy-btn {
+  border: 1px solid var(--hairline); background: var(--surface);
+  border-radius: 6px; padding: 3px 10px; font-size: 11px; color: var(--ink-muted);
+  cursor: pointer; flex-shrink: 0;
 }
+.copy-btn:hover { border-color: var(--accent); color: var(--accent-text); }
+.copy-btn.ok { color: #16A34A; border-color: #16A34A; }
+
+.snippet { position: sticky; top: 16px; min-width: 0; overflow: hidden; }
+.snip-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--hairline); }
+.snip-title { font-size: 11px; font-weight: 700; letter-spacing: 1px; color: var(--ink-faint); text-transform: uppercase; flex-shrink: 0; }
+.snip-head select {
+  flex: 1; min-width: 0; padding: 4px 6px; border: 1px solid var(--hairline);
+  border-radius: 6px; background: var(--surface-alt); font-size: 12px; cursor: pointer; outline: none;
+}
+.snip-code {
+  margin: 0; padding: 12px; max-height: 560px; overflow: auto;
+  font: 11.5px/1.65 ui-monospace, Menlo, Consolas, monospace;
+  white-space: pre; user-select: text; background: var(--surface);
+}
+.snip-hint { padding: 16px 14px; color: var(--ink-faint); font-size: 12.5px; }
+
+.grpc-fields { display: grid; grid-template-columns: 88px 1fr; gap: 4px 10px; font-size: 12.5px; }
+.grpc-fields .gk { color: var(--ink-faint); }
+.grpc-fields .gv { font-family: ui-monospace, Menlo, monospace; word-break: break-all; }
+.badge {
+  display: inline-block; font-size: 10.5px; padding: 2px 8px; border-radius: 999px;
+  background: var(--surface-alt); border: 1px solid var(--hairline); color: var(--ink-muted); margin-right: 6px;
+}
+.badge.hot { background: var(--accent-soft); color: var(--accent-text); border-color: transparent; }
+
+.gate-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.gate { width: 360px; background: var(--surface); border: 1px solid var(--hairline); border-radius: 14px; padding: 28px; }
+.gate h1 { font-size: 17px; margin-top: 12px; }
+.gate p { color: var(--ink-faint); font-size: 12.5px; margin-top: 4px; word-break: break-all; }
 .gate input {
-  width: 100%; padding: 10px 12px; margin: 14px 0;
+  width: 100%; padding: 10px 12px; margin: 16px 0 10px;
   border: 1px solid var(--hairline); border-radius: 8px;
-  background: var(--surface-alt); color: var(--ink); font-size: 14px;
+  background: var(--surface-alt); font-size: 14px; outline: none;
 }
+.gate input:focus { border-color: var(--accent); }
 .gate button {
   width: 100%; padding: 10px; border: none; border-radius: 8px;
-  background: var(--accent); color: #1C1917; font-weight: 600;
-  font-size: 14px; cursor: pointer;
+  background: var(--accent); color: #1C1917; font-weight: 600; font-size: 14px; cursor: pointer;
 }
 .gate button:hover { filter: brightness(1.05); }
 .err { color: #DC2626; font-size: 12.5px; min-height: 18px; margin-top: 8px; }
-.empty { color: var(--ink-faint); text-align: center; padding: 48px; }
+.empty { color: var(--ink-faint); text-align: center; padding: 64px 24px; }
+
+.nav-toggle {
+  display: none; position: fixed; top: 12px; left: 12px; z-index: 40;
+  border: 1px solid var(--hairline); background: var(--surface); border-radius: 8px;
+  padding: 7px 11px; font-size: 13px; cursor: pointer;
+}
+.backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.32); z-index: 25; }
+
+.resize-handle { position: absolute; top: 0; bottom: 0; width: 14px; cursor: col-resize; z-index: 20; touch-action: none; }
+.resize-handle::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 6px; width: 2px;
+  background: transparent; transition: background .12s;
+}
+.resize-handle:hover::after, .resize-handle.dragging::after { background: var(--accent); }
+.sidebar-handle { position: fixed; top: 0; bottom: 0; left: calc(var(--sidebar-w) - 7px); width: 14px; cursor: col-resize; z-index: 35; touch-action: none; }
+.sidebar-handle::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 6px; width: 2px;
+  background: transparent; transition: background .12s;
+}
+.sidebar-handle:hover::after, .sidebar-handle.dragging::after { background: var(--accent); }
+.snip-handle { left: calc(100% - var(--snip-w) - 14px); }
+body.resizing { user-select: none; cursor: col-resize; }
+body.resizing * { cursor: col-resize !important; }
+
+@media (max-width: 1200px) { :root { --snip-w: 320px; } }
+@media (max-width: 1024px) {
+  .req { grid-template-columns: 1fr; }
+  .snippet { position: static; }
+  .snip-code { max-height: 380px; }
+  .snip-handle { display: none; }
+}
+@media (max-width: 960px) {
+  .sidebar { transform: translateX(-100%); transition: transform .16s ease; box-shadow: none; }
+  body.nav-open .sidebar { transform: translateX(0); box-shadow: 0 0 40px rgba(0,0,0,.25); }
+  body.nav-open .backdrop { display: block; }
+  .main { margin-left: 0; padding: 56px 14px 96px; }
+  .nav-toggle { display: block; }
+  .sidebar-handle { display: none; }
+}
 </style>
 </head>
 <body>
-<div class="wrap" id="root"><div class="empty">加载中…</div></div>
+<div id="root"><div class="empty">加载中…</div></div>
+<script src="/assets/docs_snippets.js"></script>
 <script>
 const docId = "__DOC_ID__";
 const root = document.getElementById('root');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const vars = html => html.replace(/\{\{[^{}]+\}\}/g, m => `<span class="var">${m}</span>`);
+const LANG_KEY = 'pbDocsLang';
 
-function kvTable(items, label) {
-  const rows = (items || []).filter(i => i && !i.disabled);
-  if (!rows.length) return '';
-  return `<div class="sec">${label}</div><table><tr><th>Key</th><th>Value</th><th>说明</th></tr>` +
-    rows.map(i => `<tr><td class="k">${esc(i.key)}</td><td class="v">${esc(i.value)}</td><td>${esc(i.description||'')}</td></tr>`).join('') + '</table>';
+function jsonHighlight(text) {
+  const re = /("(?:\\.|[^"\\])*")(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+  let out = '';
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    out += esc(text.slice(last, m.index));
+    if (m[1] !== undefined) {
+      out += m[2] !== undefined
+        ? `<span class="tok-key">${esc(m[1])}</span>${esc(m[2])}`
+        : `<span class="tok-str">${esc(m[1])}</span>`;
+    } else if (/^(true|false|null)$/.test(m[0])) {
+      out += `<span class="tok-lit">${esc(m[0])}</span>`;
+    } else {
+      out += `<span class="tok-num">${esc(m[0])}</span>`;
+    }
+    last = m.index + m[0].length;
+  }
+  out += esc(text.slice(last));
+  return vars(out);
+}
+
+function prettyJson(text) {
+  try { return { text: JSON.stringify(JSON.parse(text), null, 2), ok: true }; }
+  catch (_) { return { text, ok: false }; }
 }
 
 function urlText(u) {
   if (!u) return '';
-  if (typeof u === 'string') return u;
-  return u.raw || '';
+  return typeof u === 'string' ? u : (u.raw || '');
 }
 
-function renderItem(item) {
-  if (Array.isArray(item.item)) {
-    return `<div class="sec">${esc(item.name)}</div>` + item.item.map(renderItem).join('');
+function descText(d) {
+  if (!d) return '';
+  return typeof d === 'string' ? d : (d.content || '');
+}
+
+function kvTable(items, label) {
+  const rows = (items || []).filter(i => i && !i.disabled);
+  if (!rows.length) return '';
+  const hasDesc = rows.some(i => i.description);
+  return `<div class="sec">${label}</div><table><tr><th>Key</th><th>Value</th>${hasDesc ? '<th>说明</th>' : ''}</tr>` +
+    rows.map(i => `<tr><td class="k">${vars(esc(i.key))}</td><td class="v">${vars(esc(i.value))}</td>${hasDesc ? `<td class="d">${esc(i.description || '')}</td>` : ''}</tr>`).join('') + '</table>';
+}
+
+function flattenRequests(items, path, out) {
+  for (const item of items || []) {
+    if (Array.isArray(item.item)) flattenRequests(item.item, [...path, item.name || '未命名分组'], out);
+    else out.push({ item, path, id: 'req-' + out.length });
   }
-  const req = item.request || {};
-  const method = (typeof req === 'string' ? 'GET' : req.method || 'GET').toUpperCase();
-  const url = typeof req === 'string' ? req : urlText(req.url);
-  const headers = typeof req === 'object' ? req.header : [];
-  const query = typeof req === 'object' && req.url && req.url.query ? req.url.query : [];
-  const body = typeof req === 'object' ? req.body : null;
-  const desc = typeof req === 'object' ? (typeof req.description === 'string' ? req.description : (req.description && req.description.content) || '') : '';
-  let bodyHtml = '';
-  if (body && body.mode === 'raw' && body.raw) {
-    bodyHtml = `<div class="sec">Body (${esc(body.options?.raw?.language || 'raw')})</div><pre>${esc(body.raw)}</pre>`;
-  } else if (body && body.mode === 'urlencoded') {
-    bodyHtml = kvTable(body.urlencoded, 'Body (urlencoded)');
-  } else if (body && body.mode === 'formdata') {
-    bodyHtml = kvTable(body.formdata, 'Body (formdata)');
+  return out;
+}
+
+function methodOf(req) {
+  return (typeof req === 'string' ? 'GET' : req.method || 'GET').toUpperCase();
+}
+
+function requestOf(item) {
+  const req = item.request;
+  if (typeof req === 'string') return { method: 'GET', url: req };
+  return req || {};
+}
+
+function bodySection(body, copyStore, key) {
+  if (!body) return '';
+  if (body.mode === 'raw') {
+    if (!body.raw) return '';
+    const lang = body.options && body.options.raw && body.options.raw.language || 'raw';
+    const pretty = lang === 'json' ? prettyJson(body.raw) : { text: body.raw, ok: false };
+    copyStore[key] = pretty.text;
+    const inner = pretty.ok ? jsonHighlight(pretty.text) : vars(esc(pretty.text));
+    return `<div class="sec">Body (${esc(lang)})<button class="copy-btn" data-copy="${key}">复制</button></div><pre class="code">${inner}</pre>`;
   }
-  return `<div class="card">
-    <div class="head" onclick="this.parentNode.classList.toggle('open')">
-      <span class="method m-${esc(method)}">${esc(method)}</span>
-      <span class="name">${esc(item.name)}</span>
-      <span class="url">${esc(url)}</span>
+  if (body.mode === 'urlencoded') return kvTable(body.urlencoded, 'Body (urlencoded)');
+  if (body.mode === 'formdata') return kvTable(body.formdata, 'Body (formdata)');
+  return '';
+}
+
+function grpcSection(req, copyStore, key) {
+  let cfg = {};
+  try { cfg = JSON.parse(req.body && req.body.raw || '{}') || {}; } catch (_) {}
+  const streaming = cfg.clientStreaming && cfg.serverStreaming ? '双向流'
+    : cfg.clientStreaming ? '客户端流' : cfg.serverStreaming ? '服务端流' : 'Unary';
+  const source = cfg.schemaSource === 'reflect' ? '服务器反射' : 'Proto 文件';
+  let messageHtml = '';
+  if (typeof cfg.rawMessage === 'string') {
+    copyStore[key] = cfg.rawMessage;
+    messageHtml = `<div class="sec">请求消息 (原文)<button class="copy-btn" data-copy="${key}">复制</button></div><pre class="code">${vars(esc(cfg.rawMessage))}</pre>`;
+  } else {
+    const text = JSON.stringify(cfg.body ?? {}, null, 2);
+    copyStore[key] = text;
+    messageHtml = `<div class="sec">请求消息 (JSON)<button class="copy-btn" data-copy="${key}">复制</button></div><pre class="code">${jsonHighlight(text)}</pre>`;
+  }
+  return `
+    <div class="sec">gRPC 调用</div>
+    <div class="grpc-fields">
+      <span class="gk">Target</span><span class="gv">${vars(esc(cfg.target || urlText(req.url)))}</span>
+      <span class="gk">Service</span><span class="gv">${esc(cfg.service || '')}</span>
+      <span class="gk">Method</span><span class="gv">${esc(cfg.method || '')}</span>
+      ${cfg.inputType ? `<span class="gk">输入类型</span><span class="gv">${esc(cfg.inputType)}</span>` : ''}
+      ${cfg.outputType ? `<span class="gk">输出类型</span><span class="gv">${esc(cfg.outputType)}</span>` : ''}
     </div>
-    <div class="detail">
-      ${desc ? `<div class="sec">说明</div><div class="desc">${esc(desc)}</div>` : ''}
-      <div class="sec">URL</div><pre>${esc(url)}</pre>
+    <div style="margin-top:8px"><span class="badge hot">${esc(streaming)}</span><span class="badge">${esc(source)}</span></div>
+    ${messageHtml}`;
+}
+
+function renderSection(entry, copyStore, langOptions) {
+  const { item, path, id } = entry;
+  const req = requestOf(item);
+  const method = methodOf(req);
+  const isGrpc = method === 'GRPC';
+  const url = urlText(req.url);
+  const desc = descText(typeof req === 'object' ? req.description : '');
+  copyStore['url-' + id] = url;
+  let detail;
+  if (isGrpc) {
+    detail = grpcSection(req, copyStore, 'body-' + id);
+  } else {
+    const query = req.url && req.url.query ? req.url.query : [];
+    detail = `
       ${kvTable(query, 'Query 参数')}
-      ${kvTable(headers, 'Headers')}
-      ${bodyHtml}
+      ${kvTable(req.header, 'Headers')}
+      ${bodySection(req.body, copyStore, 'body-' + id)}`;
+    if (!detail.trim()) detail = '<div class="desc" style="color:var(--ink-faint)">无参数与请求体</div>';
+  }
+  const snippet = isGrpc
+    ? `<aside class="snippet card"><div class="snip-head"><span class="snip-title">代码示例</span></div><div class="snip-hint">gRPC 请求暂不支持代码示例，可在 postBaby 客户端内直接发起调用。</div></aside>`
+    : `<aside class="snippet card">
+        <div class="snip-head">
+          <span class="snip-title">代码示例</span>
+          <select class="lang-select" data-req="${id}">${langOptions}</select>
+          <button class="copy-btn" data-copy="snip-${id}">复制</button>
+        </div>
+        <pre class="snip-code" id="snip-${id}"></pre>
+      </aside>`;
+  return `<section class="req" id="${id}">
+    <div class="resize-handle snip-handle" data-resize="snip"></div>
+    <div class="req-main card">
+      <div class="req-head"><span class="method big m-${esc(method)}">${esc(method)}</span><h2>${esc(item.name || '未命名请求')}</h2></div>
+      ${path.length ? `<div class="req-path">${esc(path.join(' / '))}</div>` : ''}
+      <div class="url-row"><pre class="url-block">${vars(esc(url))}</pre><button class="copy-btn" data-copy="url-${id}">复制</button></div>
+      <div class="req-detail">
+        ${desc ? `<div class="sec">说明</div><div class="desc">${vars(esc(desc))}</div>` : ''}
+        ${detail}
+      </div>
     </div>
-  </div>`;
+    ${snippet}
+  </section>`;
+}
+
+function renderNav(items) {
+  let reqIndex = 0;
+  function walk(list) {
+    let html = '';
+    for (const item of list || []) {
+      if (Array.isArray(item.item)) {
+        html += `<div class="folder open"><div class="folder-head"><span class="caret">▶</span><span>${esc(item.name || '未命名分组')}</span></div><div class="folder-children">${walk(item.item)}</div></div>`;
+      } else {
+        const req = requestOf(item);
+        const method = methodOf(req);
+        const url = urlText(req.url);
+        const name = item.name || '未命名请求';
+        const hay = (name + ' ' + url + ' ' + method).toLowerCase();
+        html += `<a class="nav-req" href="#req-${reqIndex}" data-idx="${reqIndex}" data-hay="${esc(hay)}"><span class="method m-${esc(method)}">${esc(method)}</span><span class="label">${esc(name)}</span></a>`;
+        reqIndex++;
+      }
+    }
+    return html;
+  }
+  return walk(items);
+}
+
+const state = { entries: [], inputs: new Map(), copyStore: {}, lang: 'curl' };
+const SIZE_KEY = { sidebar: 'pbDocsSidebarW', snip: 'pbDocsSnipW' };
+const SIZE_VAR = { sidebar: '--sidebar-w', snip: '--snip-w' };
+const SIZE_RANGE = { sidebar: [200, 480], snip: [240, 560] };
+
+function restoreSizes() {
+  for (const kind of ['sidebar', 'snip']) {
+    const saved = Number(localStorage.getItem(SIZE_KEY[kind]));
+    if (!Number.isFinite(saved) || saved <= 0) continue;
+    const [min, max] = SIZE_RANGE[kind];
+    document.documentElement.style.setProperty(SIZE_VAR[kind], Math.min(max, Math.max(min, saved)) + 'px');
+  }
+}
+
+function bindResizeHandles() {
+  for (const handle of document.querySelectorAll('[data-resize], .sidebar-handle')) {
+    const kind = handle.dataset.resize || 'sidebar';
+    handle.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startW = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(SIZE_VAR[kind]));
+      const [min, max] = SIZE_RANGE[kind];
+      handle.classList.add('dragging');
+      document.body.classList.add('resizing');
+      handle.setPointerCapture(e.pointerId);
+      const move = ev => {
+        const dx = ev.clientX - startX;
+        const next = kind === 'sidebar' ? startW + dx : startW - dx;
+        const w = Math.min(max, Math.max(min, next));
+        document.documentElement.style.setProperty(SIZE_VAR[kind], w + 'px');
+      };
+      const up = ev => {
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', up);
+        handle.removeEventListener('pointercancel', up);
+        handle.classList.remove('dragging');
+        document.body.classList.remove('resizing');
+        const w = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(SIZE_VAR[kind]));
+        localStorage.setItem(SIZE_KEY[kind], String(Math.round(w)));
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', up);
+      handle.addEventListener('pointercancel', up);
+    });
+  }
+}
+
+function currentLang() {
+  const saved = localStorage.getItem(LANG_KEY) || 'curl';
+  return PbSnippets.languageById(saved) ? saved : 'curl';
+}
+
+function refreshSnippets() {
+  const lang = PbSnippets.languageById(state.lang);
+  for (const entry of state.entries) {
+    const input = state.inputs.get(entry.id);
+    if (!input) continue;
+    const code = lang.generate(input);
+    state.copyStore['snip-' + entry.id] = code;
+    document.getElementById('snip-' + entry.id).textContent = code;
+  }
+  for (const sel of document.querySelectorAll('.lang-select')) sel.value = state.lang;
+}
+
+async function copyText(text, btn) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; }
+  catch (_) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { ok = document.execCommand('copy'); } catch (_) {}
+    ta.remove();
+  }
+  const old = btn.textContent;
+  btn.textContent = ok ? '已复制' : '复制失败';
+  btn.classList.toggle('ok', ok);
+  setTimeout(() => { btn.textContent = old; btn.classList.remove('ok'); }, 1200);
+}
+
+function bindInteractions() {
+  document.addEventListener('click', e => {
+    const copyBtn = e.target.closest('.copy-btn');
+    if (copyBtn) { copyText(state.copyStore[copyBtn.dataset.copy] || '', copyBtn); return; }
+    const folderHead = e.target.closest('.folder-head');
+    if (folderHead) { folderHead.parentNode.classList.toggle('open'); return; }
+    const navReq = e.target.closest('.nav-req');
+    if (navReq) { setActiveNav(Number(navReq.dataset.idx)); document.body.classList.remove('nav-open'); }
+  });
+  document.addEventListener('change', e => {
+    if (!e.target.classList.contains('lang-select')) return;
+    state.lang = e.target.value;
+    localStorage.setItem(LANG_KEY, state.lang);
+    refreshSnippets();
+  });
+  const search = document.getElementById('nav-search');
+  search.addEventListener('input', () => {
+    const q = search.value.trim().toLowerCase();
+    const nav = document.getElementById('nav');
+    nav.classList.toggle('searching', q !== '');
+    let visible = 0;
+    for (const link of nav.querySelectorAll('.nav-req')) {
+      const show = q === '' || link.dataset.hay.includes(q);
+      link.classList.toggle('hidden', !show);
+      if (show) visible++;
+    }
+    for (const folder of [...nav.querySelectorAll('.folder')].reverse()) {
+      const any = folder.querySelector('.nav-req:not(.hidden)') !== null;
+      folder.classList.toggle('hidden', !any);
+    }
+    document.getElementById('nav-empty').style.display = visible === 0 ? 'block' : 'none';
+  });
+  document.getElementById('nav-toggle').addEventListener('click', () => document.body.classList.toggle('nav-open'));
+  document.getElementById('backdrop').addEventListener('click', () => document.body.classList.remove('nav-open'));
+
+  let ticking = false;
+  const sections = state.entries.map(en => document.getElementById(en.id));
+  const links = [...document.querySelectorAll('.nav-req')];
+  function spy() {
+    ticking = false;
+    let active = 0;
+    for (let i = 0; i < sections.length; i++) {
+      if (sections[i].getBoundingClientRect().top <= 140) active = i; else break;
+    }
+    setActiveNav(active);
+  }
+  window.addEventListener('scroll', () => {
+    if (!ticking) { ticking = true; requestAnimationFrame(spy); }
+  }, { passive: true });
+  if (sections.length) spy();
+}
+
+function setActiveNav(idx) {
+  for (const link of document.querySelectorAll('.nav-req')) {
+    link.classList.toggle('active', Number(link.dataset.idx) === idx);
+  }
+}
+
+function renderBody(langOptions) {
+  if (!state.entries.length) return '<div class="empty">文档为空</div>';
+  let prevPath = [];
+  let seq = 0;
+  return state.entries.map(en => {
+    let heads = '';
+    for (let i = 0; i < en.path.length; i++) {
+      if (en.path[i] !== prevPath[i]) {
+        const level = Math.min(i + 1, 6);
+        heads += `<h${level} class="folder-heading" id="folder-${seq++}">${esc(en.path[i])}</h${level}>`;
+      }
+    }
+    prevPath = en.path;
+    return heads + renderSection(en, state.copyStore, langOptions);
+  }).join('');
 }
 
 function render(view) {
   const col = view.collection || {};
   const info = col.info || {};
   const items = col.item || [];
-  const desc = typeof info.description === 'string' ? info.description : (info.description && info.description.content) || '';
-  document.title = (view.name || info.name || '接口文档') + ' · postBaby';
+  const desc = descText(info.description);
+  const name = view.name || info.name || '接口文档';
+  document.title = name + ' · postBaby';
+  state.entries = flattenRequests(items, [], []);
+  state.lang = currentLang();
+  const langOptions = PbSnippets.languages
+    .map(l => `<option value="${esc(l.id)}">${esc(l.label)}</option>`).join('');
+  for (const entry of state.entries) {
+    const req = requestOf(entry.item);
+    if (methodOf(req) !== 'GRPC') state.inputs.set(entry.id, PbSnippets.inputFromPostman(req));
+  }
+  const updated = new Date(view.updateAt || Date.now()).toLocaleString();
   root.innerHTML = `
-    <div class="brand">postBaby</div>
-    <h1>${esc(view.name || info.name)}</h1>
-    <div class="meta">更新于 ${new Date(view.updateAt || Date.now()).toLocaleString()} · ${items.length} 个顶层条目</div>
-    ${desc ? `<div class="card"><div class="detail" style="display:block"><div class="desc">${esc(desc)}</div></div></div>` : ''}
-    ${items.map(renderItem).join('') || '<div class="empty">文档为空</div>'}
-  `;
+    <button class="nav-toggle" id="nav-toggle">☰ 目录</button>
+    <div class="backdrop" id="backdrop"></div>
+    <div class="sidebar-handle"></div>
+    <aside class="sidebar">
+      <div class="side-head">
+        <div class="brand"><img src="/logo.png" alt="">postBaby</div>
+        <div class="doc-name">${esc(name)}</div>
+        <div class="doc-meta">更新于 ${esc(updated)} · ${state.entries.length} 个请求</div>
+      </div>
+      <div class="search-box"><input id="nav-search" type="search" placeholder="搜索名称 / URL / 方法"></div>
+      <nav class="nav" id="nav">${renderNav(items)}<div class="nav-empty" id="nav-empty">无匹配请求</div></nav>
+    </aside>
+    <main class="main">
+      ${desc ? `<div class="intro card"><div class="intro-title">${esc(name)}</div><div class="desc">${vars(esc(desc))}</div></div>` : ''}
+      ${renderBody(langOptions)}
+    </main>`;
+  refreshSnippets();
+  bindInteractions();
+  bindResizeHandles();
 }
 
-function gate(message) {
-  root.innerHTML = `<div class="gate">
-    <div class="brand">postBaby</div>
-    <h1 style="font-size:17px;margin-top:6px">该文档需要访问密码</h1>
+function gate(message, name) {
+  root.innerHTML = `<div class="gate-wrap"><div class="gate">
+    <div class="brand"><img src="/logo.png" alt="">postBaby</div>
+    <h1>该文档需要访问密码</h1>
+    <p>${esc(name || '')}</p>
     <input type="password" id="pw" placeholder="访问密码" autofocus>
     <button id="go">查看文档</button>
-    <div class="err" id="err">${esc(message||'')}</div>
-  </div>`;
+    <div class="err" id="err">${esc(message || '')}</div>
+  </div></div>`;
   const pw = document.getElementById('pw');
   const submit = async () => {
     const res = await fetch(`/api/docs/${docId}/unlock`, {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({password: pw.value}),
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pw.value }),
     });
     if (res.ok) { render(await res.json()); return; }
     document.getElementById('err').textContent = res.status === 401 ? '密码错误' : '加载失败: ' + res.status;
@@ -182,10 +622,14 @@ function gate(message) {
 }
 
 (async () => {
+  restoreSizes();
   const res = await fetch(`/api/docs/${docId}/view`);
-  if (!res.ok) { root.innerHTML = '<div class="empty">文档不存在或已删除</div>'; return; }
+  if (!res.ok) {
+    root.innerHTML = '<div class="gate-wrap"><div class="empty">文档不存在或已删除</div></div>';
+    return;
+  }
   const view = await res.json();
-  if (view.locked) gate(); else render(view);
+  if (view.locked) gate('', view.name); else render(view);
 })();
 </script>
 </body>

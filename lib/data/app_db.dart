@@ -375,6 +375,8 @@ class AppDb extends _$AppDb {
       .insertOnConflictUpdate(SettingsCompanion(
           key: Value(key), value: Value(value)));
 
+  static const docsPublishKeyPrefix = 'docsPublish:';
+
   Future<Map<String, String>> settingsMap() async {
     final rows = await select(settings).get();
     return {for (final r in rows) r.key: r.value};
@@ -709,9 +711,13 @@ class AppDb extends _$AppDb {
     await (delete(settings)
           ..where((t) =>
               t.key.equals('$collapsedCollectionKeyPrefix$id') |
-              t.key.like('$collapsedFolderKeyPrefix$id/%')))
+              t.key.like('$collapsedFolderKeyPrefix$id/%') |
+              t.key.equals('$docsPublishKeyPrefix$id')))
         .go();
   }
+
+  Future<Collection?> collectionById(String id) =>
+      (select(collections)..where((t) => t.id.equals(id))).getSingleOrNull();
 
   Future<void> deleteRequest(String id) async {
     await tombstone(kindRequest, id);
@@ -727,6 +733,8 @@ class AppDb extends _$AppDb {
   Future<Publishe?> publishFor(String collectionId) =>
       (select(publishes)..where((t) => t.collectionId.equals(collectionId)))
           .getSingleOrNull();
+
+  Future<List<Publishe>> allPublishes() => select(publishes).get();
 
   Future<void> upsertPublish({
     required String collectionId,

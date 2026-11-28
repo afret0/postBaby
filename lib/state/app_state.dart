@@ -13,16 +13,20 @@ import '../grpc/reflection_client.dart';
 import '../http/request_runner.dart';
 import '../http/variable_resolver.dart';
 import '../postman/postman_codec.dart';
+import '../publish/docs_auto_sync.dart';
 import '../snippet/snippet_gen.dart';
 import '../sync/sync_engine.dart';
 
 class AppState extends ChangeNotifier {
   AppState(this.db, this.sync) {
+    docsAutoSync = DocsAutoSync(db);
     sync.addListener(_onSyncChanged);
+    addListener(_scheduleDocsAutoSync);
   }
 
   final AppDb db;
   final SyncEngine sync;
+  late final DocsAutoSync docsAutoSync;
   final RequestRunner runner = RequestRunner();
   final GrpcRunner grpcRunner = GrpcRunner();
 
@@ -91,7 +95,12 @@ class AppState extends ChangeNotifier {
   void _onSyncChanged() {
     if (!sync.syncing) {
       unawaited(refreshAfterSync());
+      docsAutoSync.schedule('syncSettled', immediate: true);
     }
+  }
+
+  void _scheduleDocsAutoSync() {
+    docsAutoSync.schedule('localChange');
   }
 
   Future<void> refreshAfterSync() async {
@@ -841,6 +850,7 @@ class AppState extends ChangeNotifier {
     _saveTimer?.cancel();
     _toastTimer?.cancel();
     sync.removeListener(_onSyncChanged);
+    docsAutoSync.dispose();
     runner.close();
     super.dispose();
   }
