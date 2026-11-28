@@ -128,4 +128,59 @@ void main() {
     state.dispose();
     await db.close();
   });
+
+  testWidgets('服务端地址记录原文，打开设置去掉可推断的 scheme', (tester) async {
+    final db = AppDb(NativeDatabase.memory());
+    await db.setSetting(AppDb.syncAutoKey, 'false');
+    await db.setSetting(
+        AppDb.syncProtocolKey, AppDb.syncProtocolServer);
+    await db.setSetting(
+        AppDb.syncServerUrlKey, 'https://api-doc.example.com');
+    await db.setSetting(
+        AppDb.docsServerUrlKey, 'http://192.168.1.5:8090');
+    final store = GatedStore();
+    store.gate.complete();
+    final sync = SyncEngine(db, storeOverride: store);
+    await sync.init();
+    final state = AppState(db, sync);
+    await state.init();
+
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      theme: buildPbTheme(Brightness.dark),
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => Center(
+            child: ElevatedButton(
+              onPressed: () => showSettings(context, state),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    expect(find.text('api-doc.example.com'), findsOneWidget);
+    expect(await db.setting(AppDb.syncServerUrlKey),
+        'api-doc.example.com');
+    expect(await db.setting(AppDb.docsServerUrlKey),
+        '192.168.1.5:8090');
+
+    final docsField =
+        find.widgetWithText(TextField, '192.168.1.5:8090');
+    await tester.scrollUntilVisible(docsField, 150,
+        scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    await tester.enterText(docsField, ' 10.0.0.1:9090 ');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    expect(await db.setting(AppDb.docsServerUrlKey), '10.0.0.1:9090');
+
+    sync.dispose();
+    state.dispose();
+    await db.close();
+  });
 }

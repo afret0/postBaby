@@ -49,6 +49,18 @@ class _SettingsDialogState extends State<_SettingsDialog> {
 
   Future<void> _load() async {
     final settings = await db.settingsMap();
+    for (final key in [
+      AppDb.syncServerUrlKey,
+      AppDb.docsServerUrlKey,
+    ]) {
+      final raw = settings[key] ?? '';
+      final bare = ServerStore.displayAddress(raw);
+      if (bare.isNotEmpty && bare != raw) {
+        await db.setSetting(key, bare);
+        settings[key] = bare;
+        developer.log('done, 服务端地址去掉可推断的 scheme 只留主机, key: $key, bare: $bare');
+      }
+    }
     if (!mounted) {
       return;
     }
@@ -270,10 +282,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                             label: '服务端地址',
                             controller: _controller(
                                 AppDb.syncServerUrlKey, ''),
-                            hint: 'ip:port 或域名，自动补 http(s)://',
+                            hint: 'ip:port 或域名，连接时自动补 http(s)://',
                             onSubmitted: (value) => _save(
-                                AppDb.syncServerUrlKey,
-                                ServerStore.normalizeBaseUrl(value)),
+                                AppDb.syncServerUrlKey, value.trim()),
                           ),
                           _serverLoginRow(tokens, settings),
                         ],
@@ -306,10 +317,9 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                           label: '服务端地址',
                           controller: _controller(
                               AppDb.docsServerUrlKey, ''),
-                          hint: 'ip:port 或域名，自动补 http(s)://',
+                          hint: 'ip:port 或域名，连接时自动补 http(s)://',
                           onSubmitted: (value) => _save(
-                              AppDb.docsServerUrlKey,
-                              ServerStore.normalizeBaseUrl(value)),
+                              AppDb.docsServerUrlKey, value.trim()),
                         ),
                         const SectionLabel('历史版本'),
                         _fieldRow(
@@ -895,8 +905,8 @@ class _SettingsDialogState extends State<_SettingsDialog> {
   }
 
   Future<void> _serverLogin(PbTokens tokens) async {
-    final url = ServerStore.normalizeBaseUrl(
-        _controller(AppDb.syncServerUrlKey, '').text);
+    final url =
+        _controller(AppDb.syncServerUrlKey, '').text.trim();
     if (url.isEmpty) {
       state.showToast('先填写服务端地址');
       return;

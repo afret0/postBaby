@@ -80,6 +80,18 @@ class ServerStore implements RemoteStore {
     return url;
   }
 
+  static String displayAddress(String raw) {
+    var url = raw.trim();
+    while (url.endsWith('/')) {
+      url = url.substring(0, url.length - 1);
+    }
+    if (url.isEmpty || !hasScheme(url)) {
+      return url;
+    }
+    final bare = url.substring(url.indexOf('://') + 3);
+    return normalizeBaseUrl(bare) == url ? bare : url;
+  }
+
   static bool hasScheme(String url) =>
       url.startsWith('http://') || url.startsWith('https://');
 

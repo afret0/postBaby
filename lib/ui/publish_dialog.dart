@@ -1,5 +1,7 @@
 import 'dart:developer' as developer;
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind, kPrimaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -279,10 +281,10 @@ class _PublishDialogState extends State<_PublishDialog> {
                 Row(
                   children: [
                     Expanded(
-                      child: SelectableText(
-                        _publishedUrl!,
+                      child: PublishedUrlLink(
+                        url: _publishedUrl!,
                         style: TextStyle(
-                            fontSize: 12,
+                            fontSize: textSmall,
                             color: tokens.accentText,
                             fontFamily: 'JetBrainsMono'),
                       ),
@@ -370,6 +372,109 @@ class _PublishDialogState extends State<_PublishDialog> {
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(radiusSm),
             borderSide: BorderSide(color: tokens.hairline),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class PublishedUrlLink extends StatefulWidget {
+  const PublishedUrlLink({
+    super.key,
+    required this.url,
+    required this.style,
+    this.launcher,
+  });
+
+  final String url;
+  final TextStyle style;
+  final Future<void> Function(String url)? launcher;
+
+  @override
+  State<PublishedUrlLink> createState() => _PublishedUrlLinkState();
+}
+
+class _PublishedUrlLinkState extends State<PublishedUrlLink> {
+  bool _openModifier = false;
+  int _pointerButtons = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _openModifier = _linkOpenModifier();
+    HardwareKeyboard.instance.addHandler(_syncModifier);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_syncModifier);
+    super.dispose();
+  }
+
+  bool _linkOpenModifier() {
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.macOS:
+        return HardwareKeyboard.instance.isMetaPressed;
+      case TargetPlatform.windows:
+      case TargetPlatform.linux:
+        return HardwareKeyboard.instance.isControlPressed;
+      case TargetPlatform.android:
+      case TargetPlatform.iOS:
+      case TargetPlatform.fuchsia:
+        return false;
+    }
+  }
+
+  bool _syncModifier(KeyEvent event) {
+    final held = _linkOpenModifier();
+    if (held != _openModifier) {
+      setState(() => _openModifier = held);
+    }
+    return false;
+  }
+
+  void _onPointerUp(PointerUpEvent event) {
+    final buttons = _pointerButtons;
+    _pointerButtons = 0;
+    if (buttons != kPrimaryButton) {
+      return;
+    }
+    if (event.kind != PointerDeviceKind.mouse || !_linkOpenModifier()) {
+      developer.log(
+          'skip, 发布地址保持纯文本, 打开需桌面 Cmd/Ctrl+左键, kind: ${event.kind}, modifier: ${_linkOpenModifier()}');
+      return;
+    }
+    _open();
+  }
+
+  Future<void> _open() async {
+    developer.log('hit, Cmd/Ctrl+左键打开发布地址, url: ${widget.url}');
+    try {
+      final launcher = widget.launcher;
+      if (launcher != null) {
+        await launcher(widget.url);
+        developer.log('done, 发布地址已打开, url: ${widget.url}');
+      } else {
+        await DocsPreview.openFile(widget.url);
+      }
+    } catch (e) {
+      developer.log('fail, 发布地址打开浏览器失败, url: ${widget.url}, err: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: _openModifier ? SystemMouseCursors.click : MouseCursor.defer,
+      child: Listener(
+        onPointerDown: (event) => _pointerButtons = event.buttons,
+        onPointerUp: _onPointerUp,
+        child: DefaultSelectionStyle.merge(
+          mouseCursor:
+              _openModifier ? SystemMouseCursors.click : SystemMouseCursors.text,
+          child: SelectionArea(
+            child: Text(widget.url, style: widget.style),
           ),
         ),
       ),

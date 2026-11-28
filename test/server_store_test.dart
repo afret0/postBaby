@@ -33,6 +33,22 @@ void main() {
     expect(ServerStore.hasScheme('a.example.com'), false);
   });
 
+  test('displayAddress 去掉可推断的 scheme，保留显式非默认 scheme', () {
+    expect(ServerStore.displayAddress('https://api-doc.example.com'),
+        'api-doc.example.com');
+    expect(ServerStore.displayAddress('http://192.168.1.5:8090/'),
+        '192.168.1.5:8090');
+    expect(ServerStore.displayAddress('http://localhost:8090'),
+        'localhost:8090');
+    expect(ServerStore.displayAddress('https://api.example.com:8090'),
+        'https://api.example.com:8090');
+    expect(ServerStore.displayAddress('http://api.example.com'),
+        'http://api.example.com');
+    expect(ServerStore.displayAddress(' 192.168.1.5:8090 '),
+        '192.168.1.5:8090');
+    expect(ServerStore.displayAddress('  '), '');
+  });
+
   test('缺 scheme 构造后自动补全并正常探活', () async {
     final seen = <Uri>[];
     final store = ServerStore(
