@@ -87,6 +87,10 @@ macOS 两份 entitlements 必须含 `com.apple.security.network.client`（出站
 - 应用库真实路径 `~/Library/Containers/com.afret0.postbaby/Data/Documents/postbaby.sqlite`（sandbox 容器）；**SQL 列名是 snake_case**（workspace_id/collection_id/body_mode），drift Dart 侧才是 camelCase。直写库前先 `.backup`、pgrep -x postbaby 精确 kill、写完 open 重开。
 - 源数据本身有 2 条非法 JSON body（GetWhiteBlackList 尾部 ¢、guild 移除成员 {"uid":}），按原文保真迁移，勿"修复"。
 
+## mac 注入式 ⌘V/⌘A（Raycast 剪贴板，2026-11-28）
+
+Raycast 等剪贴板管理器 CGEvent 注入的 ⌘V/⌘A 只把 Command 挂在 keyDown flags、前面没有 flagsChanged（engine #184571），Flutter 丢修饰键后打进裸 v/a（密码框粘不进）。修复沿用 onenote 先例：`macos/Runner/MainFlutterWindow.swift` 的 flags-only local monitor（flagsChanged 维护 commandSeen；注入形状 down+up 两半都吞）→ MethodChannel `postbaby/synthetic_paste` → `lib/synthetic_paste.dart` 对 `focusManager.primaryFocus` 派发 PasteTextIntent/SelectAllTextIntent；物理按键原路放行。`test/synthetic_paste_test.dart` 锁定（含 obscureText 密码框）。真机验证坑：**NSLog 不落 unified log（log show 查不到）**，要直接跑 `Contents/MacOS/postbaby` 重定向 stderr 抓取；CGEvent postToPid 复现注入形状时 app 必须前台（先 `open -a` 再发，脚本里核对 frontmostApplication）。
+
 ## logo 与图标
 
 像素风 L1「纸飞机+闪电」（2026-11-28 用户确认）。唯一真源 `assets/logo_source.png`（1254×1254，入 git、**不进 bundle**）；`assets/logo.png`（512 圆角透明）是应用内品牌图，pubspec assets 已收录。换图后跑 `~/.copilot/tools/mongoenv/bin/python tool/gen_icons.py` 一次重生成五端图标（mac appiconset / web favicon+icons / android mipmap / windows ico），全程 NEAREST 重采样，mac 用 Big Sur 824/r185 网格；脚本自检「artwork bbox 覆盖 ≥0.77」（是轮廓外接框占画布比例，**不是亮像素占比**）+ 四角透明 + maskable 不透明。换 logo 时 web/index.html 的 `favicon.png?v=` 版本号要同步 +1，否则浏览器缓存旧图标。

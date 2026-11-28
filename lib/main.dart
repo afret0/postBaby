@@ -7,12 +7,14 @@ import 'package:window_manager/window_manager.dart';
 
 import 'data/app_db.dart';
 import 'state/app_state.dart';
+import 'synthetic_paste.dart';
 import 'sync/sync_engine.dart';
 import 'ui/home_page.dart';
 import 'ui/theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  SyntheticPaste.install();
   if (isDesktopPlatform()) {
     final window = WindowManager.instance.getCurrent();
     if (window == null) {

@@ -2,6 +2,10 @@ import Cocoa
 import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
+  private var pasteKeyMonitor: Any?
+  private var commandSeenInEventStream = false
+  private var pasteChannel: FlutterMethodChannel?
+
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame
@@ -10,6 +14,37 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 
+    pasteChannel = FlutterMethodChannel(
+      name: "postbaby/synthetic_paste",
+      binaryMessenger: flutterViewController.engine.binaryMessenger)
+    pasteKeyMonitor = NSEvent.addLocalMonitorForEvents(
+      matching: [.keyDown, .keyUp, .flagsChanged]
+    ) { [weak self] event in
+      guard let self = self else { return event }
+      if event.type == .flagsChanged {
+        self.commandSeenInEventStream = event.modifierFlags.contains(.command)
+        return event
+      }
+      let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+      guard flags.contains(.command),
+        let key = event.charactersIgnoringModifiers?.lowercased(),
+        key == "v" || key == "a",
+        !self.commandSeenInEventStream
+      else { return event }
+      if event.type == .keyDown {
+        let method = key == "v" ? "paste" : "selectAll"
+        NSLog("postBaby: synthetic Cmd+\(key.uppercased()) intercepted, dispatching \(method)")
+        self.pasteChannel?.invokeMethod(method, arguments: nil)
+      }
+      return nil
+    }
+
     super.awakeFromNib()
+  }
+
+  deinit {
+    if let monitor = pasteKeyMonitor {
+      NSEvent.removeMonitor(monitor)
+    }
   }
 }
