@@ -13,6 +13,7 @@ import '../grpc/reflection_client.dart';
 import '../http/request_runner.dart';
 import '../http/variable_resolver.dart';
 import '../postman/postman_codec.dart';
+import '../snippet/snippet_gen.dart';
 import '../sync/sync_engine.dart';
 
 class AppState extends ChangeNotifier {
@@ -42,6 +43,8 @@ class AppState extends ChangeNotifier {
   bool sending = false;
   bool _cancelRequested = false;
   ThemeMode themeMode = ThemeMode.system;
+  bool snippetOpen = true;
+  String snippetLang = 'curl';
   String? toast;
 
   Timer? _saveTimer;
@@ -55,6 +58,10 @@ class AppState extends ChangeNotifier {
       'dark' => ThemeMode.dark,
       _ => ThemeMode.system,
     };
+    snippetOpen =
+        await db.setting(AppDb.snippetOpenKey, fallback: 'true') != 'false';
+    final lang = await db.setting(AppDb.snippetLangKey, fallback: 'curl');
+    snippetLang = snippetLanguageById(lang) == null ? 'curl' : lang;
     final purged = await db.purgeHistory();
     if (purged > 0) {
       developer.log('done, 启动清理过期历史, purged: $purged');
@@ -565,6 +572,24 @@ class AppState extends ChangeNotifier {
     themeMode = mode;
     await db.setSetting(AppDb.themeModeKey, mode.name);
     notifyListeners();
+  }
+
+  Future<void> setSnippetOpen(bool open) async {
+    snippetOpen = open;
+    await db.setSetting(AppDb.snippetOpenKey, open ? 'true' : 'false');
+    notifyListeners();
+    developer.log('done, 代码示例栏开关已持久化, snippetOpen: $open');
+  }
+
+  Future<void> setSnippetLang(String id) async {
+    if (snippetLanguageById(id) == null) {
+      developer.log('skip, 未知代码示例语言不落库, id: $id');
+      return;
+    }
+    snippetLang = id;
+    await db.setSetting(AppDb.snippetLangKey, id);
+    notifyListeners();
+    developer.log('done, 代码示例语言已切换, lang: $id');
   }
 
   void showToast(String message) {

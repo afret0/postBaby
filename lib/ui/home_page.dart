@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../data/app_db.dart';
 import '../state/app_state.dart';
+import 'code_snippet.dart';
 import 'conflict_dialog.dart';
 import 'env_manager.dart';
 import 'history_dialog.dart';
@@ -67,7 +68,9 @@ class _HomePageState extends State<HomePage> {
             children: [
               _topBar(tokens),
               Expanded(
-                child: narrow ? _narrowBody(tokens) : _wideBody(tokens),
+                child: narrow
+                    ? _narrowBody(tokens)
+                    : _wideBody(tokens, constraints.maxWidth),
               ),
               if (state.toast != null) _toastBar(tokens),
             ],
@@ -77,7 +80,9 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _wideBody(PbTokens tokens) {
+  Widget _wideBody(PbTokens tokens, double maxWidth) {
+    final snippetVisible = state.snippetOpen;
+    final snippetWidth = (maxWidth * 0.30).clamp(240.0, 340.0);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -90,7 +95,15 @@ class _HomePageState extends State<HomePage> {
           },
           onEnd: _savePaneWidths,
         ),
-        Expanded(child: _detail(tokens)),
+        Expanded(child: _detail(tokens, snugRight: snippetVisible)),
+        if (snippetVisible)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(0, spaceXs, spaceMd, spaceMd),
+            child: SizedBox(
+              width: snippetWidth,
+              child: _panelCard(CodeSnippetPane(state: state), tokens),
+            ),
+          ),
       ],
     );
   }
@@ -252,6 +265,11 @@ class _HomePageState extends State<HomePage> {
             icon: Icons.history_outlined,
             tooltip: '历史版本',
             onPressed: () => showHistory(context, state),
+          ),
+          PbIconButton(
+            icon: Icons.code,
+            color: state.snippetOpen ? tokens.accentText : null,
+            onPressed: () => state.setSnippetOpen(!state.snippetOpen),
           ),
           PbIconButton(
             icon: Icons.settings_outlined,
@@ -614,9 +632,10 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Widget _detail(PbTokens tokens) {
+  Widget _detail(PbTokens tokens, {bool snugRight = false}) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(spaceXs, spaceXs, spaceMd, spaceMd),
+      padding: EdgeInsets.fromLTRB(
+          spaceXs, spaceXs, snugRight ? spaceSm : spaceMd, spaceMd),
       child: LayoutBuilder(
         builder: (context, constraints) {
           const gap = 12.0;

@@ -212,6 +212,8 @@ class AppDb extends _$AppDb {
   static const lastRequestKeyPrefix = 'lastRequest:';
   static const activeEnvKeyPrefix = 'activeEnv:';
   static const paneWidthListKey = 'paneWidth:list';
+  static const snippetOpenKey = 'snippetOpen';
+  static const snippetLangKey = 'snippetLang';
   static const requestTimeoutSecKey = 'requestTimeoutSec';
   static const followRedirectsKey = 'followRedirects';
   static const docsServerUrlKey = 'docsServerUrl';
