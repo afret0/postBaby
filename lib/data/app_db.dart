@@ -5,6 +5,8 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 import 'package:uuid/uuid.dart';
 
+import 'db_path_stub.dart' if (dart.library.io) 'db_path_io.dart';
+
 part 'app_db.g.dart';
 
 class Workspaces extends Table {
@@ -457,6 +459,9 @@ class AppDb extends _$AppDb {
 
   static QueryExecutor openExecutor({String name = 'postbaby'}) => driftDatabase(
         name: name,
+        native: DriftNativeOptions(
+          databasePath: () => resolveNativeDatabasePath(name),
+        ),
         web: DriftWebOptions(
           sqlite3Wasm: Uri.parse('sqlite3.wasm'),
           driftWorker: Uri.parse('drift_worker.js'),

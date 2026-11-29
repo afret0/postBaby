@@ -44,6 +44,7 @@ go run . -migrate-from sqlite -migrate-from-dsn a.db -migrate-to mysql -migrate-
 
 ## 存储与同步契约（改动前必读，双端共享）
 
+- **沙盒开关会改数据目录（2026-11-29 真实事故）**：drift_flutter 默认落 `getApplicationDocumentsDirectory()`——mac 沙盒下是 `~/Library/Containers/com.afret0.postbaby/Data/Documents/postbaby.sqlite`，关沙盒后是 `~/Documents/postbaby.sqlite`；1.0.14 关沙盒当天用户「数据全没了」（其实是新路径建了空种子库）。修复：openExecutor 走 `DriftNativeOptions(databasePath:)` → [lib/data/db_path_io.dart](../lib/data/db_path_io.dart) `resolveNativeDatabasePath`，mac 上旧容器库存在且新位置无库时整组拷贝（含 -wal/-shm/-journal），新位置已有库**绝不覆盖**；`test/db_path_migration_test.dart` 锁定。以后再动 entitlements 沙盒开关必须复验数据目录。
 - 客户端 drift 库 [lib/data/app_db.dart](../lib/data/app_db.dart)。**drift 命名坑**：表 `Publishes` 生成的数据类是 `Publishe`（去尾 s）。测试用 `AppDb(NativeDatabase.memory(), clock: () => fakeNow)` 注入时钟。**迁移必须幂等**：多会话/worktree 构建共用同一个本机库，会出现结构超前于 `user_version` 的库（真实黑屏事故：`ALTER TABLE requests ADD examples` 撞 duplicate column，启动炸在 runApp 前）；onUpgrade 每步先用 `PRAGMA table_info` / `sqlite_master` 判存在再执行，`test/db_migration_test.dart` 锁定。
 - **testWidgets + drift 挂坑**：drift 的 DB Future 是真异步，在 testWidgets 的 FakeAsync  zone 里永不完成 → 泵 DB 的 widget 测试挂死到 pumpAndSettle 超时（tester 0% CPU 空等）；DB 操作必须包 `tester.runAsync(() async {...})`（先例 test/editor_focus_test.dart）。纯 widget 测试不碰 DB 才可直跑（先例 test/url_bar_align_test.dart）。
 - 同步文件布局：`manifest.json`（workspaces/collections/requests 元数据/environments 与 globals 的 vars 内联/tombstones）+ 每请求一个 `requests/<id>.json`（headers/params/bodyMode/body/description/examples）。服务端 store 直接读写同一布局，manage API 写入即出现在 manifest。
