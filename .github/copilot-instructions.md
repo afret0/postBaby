@@ -33,6 +33,14 @@ go run . -migrate-from sqlite -migrate-from-dsn a.db -migrate-to mysql -migrate-
   scratch 可行的前提：docs.html 已 go:embed、服务端无出站 TLS 调用（改代码引入出站 https 时要补 CA）。
 - compose 源文件在仓库 [server/docker-compose.yml](../server/docker-compose.yml)，机器上 `/opt/postbaby/docker-compose.yml` 是它的副本。空库 `GET /api/sync/manifest` 返回 404 属正常（未登录/token 错是 401）。
 - 首页 `GET /` 按 Accept 协商：含 `text/html` 返回内嵌品牌落地页（[server/web/index.html](../server/web/index.html)），否则返回原 JSON `{"name","api","docs"}`（机器契约，勿改）。落地页与 docs.html 共用同一套 CSS token；`server/web/logo.png` 是 `assets/logo.png` 的副本（go:embed 不能跨目录），换 logo 后必须重拷再重新部署。
+- 部署命令正本是仓库 [README.md](../README.md)「服务端部署」节（2026-11-29 用户要求入 README）；改部署流程两处同步。Releases 里的 `postbaby_<ver>_server_linux_amd64` 可改名 `server` 直接 docker build（免本机 Go 编译）。
+
+## GitHub Release 发布与自动更新（2026-11-29，onenote 老规矩移植）
+
+- **仓库已转 PUBLIC**（2026-11-29 用户拍板，匿名检查更新的前提；勿再往仓库/README 写内网凭据类信息）。[.github/workflows/release.yml](workflows/release.yml)：push main 且 **pubspec.yaml 变更**触发（或手动 dispatch），detect 读版本号、`v<ver>` release 已存在则整轮跳过；四产物 `postbaby_<ver>.dmg` / `_web.zip` / `_windows.zip` / `_server_linux_amd64`（Go 交叉编译 CGO_ENABLED=0）；`gh release create --generate-notes` 后**只保留最新 10 个 release**（createdAt 倒序 `.[10:]` 删 tag）。CI Flutter 钉 3.47.9。**改版本号即发布**：不想发版就别动 pubspec version。
+- 客户端更新链路 [lib/update/](../lib/update/)（checker/download/installer 条件导入/flow/apply）：启动 `checkUpdateSilently()`（main.dart runApp 后 fire-and-forget）→ GitHub latest API → 语义化比较（`shouldUpdate`，坏值一律不更新）→ `SilentUpdateDownload` 静默下载 dmg/zip 到临时目录（同尺寸已有包直接复用）→ `prepareUpdate` **提前 staging**（mac hdiutil attach+cp 出 .app / windows Expand-Archive 验 postbaby.exe）→ 挂到 `pendingUpdate`。全程无 UI。
+- **重启更新语义（用户拍板）**：退出时 `applyPendingUpdateOnExit()` 派 detached 脚本（mac `/bin/sh`：等 pid 消失→rm 旧 .app→cp 新→清 staging；windows powershell：Wait-Process→robocopy→清 staging），**不自动重启**，下次手动启动即新版。两个退出钩子都已接：main.dart `onExitRequested`（mac Cmd+Q）+ `WindowSession.onCloseFlush`（窗口关闭，mac/windows 共用）。mac 替换目标从 `Platform.resolvedExecutable` 推导 `.app` 边界（`macAppBundlePath`），不硬编码 /Applications。
+- 版本号读取：pubspec.yaml 本就是 bundle asset，`parseAppVersion` 正则取 `version:`（app_version.dart）。web/linux `canInstallInApp=false` 直接跳过。测试 `test/update_checker_test.dart` + `test/update_flow_test.dart`（脚本断言**不得含 open/Start-Process** 锁死不自动重启语义）。
 
 ## 存储与同步契约（改动前必读，双端共享）
 
@@ -91,9 +99,7 @@ go run . -migrate-from sqlite -migrate-from-dsn a.db -migrate-to mysql -migrate-
 
 ## macOS 沙盒网络
 
-macOS 两份 entitlements 必须含 `com.apple.security.network.client`（出站网络）：缺它时 release 包 Dart HTTP 全被沙盒拒（`SocketConnection failed, errno=1`，连本机代理都连不上），debug 因 Flutter 工具链临时注入 entitlement 而联网正常，**不能用 debug 验证联网功能**。2026-11-28 已修复（模板默认值曾缺失）。
-
-`Release.entitlements` 还必须含 `com.apple.security.network.server`（监听入站，DebugProfile 模板默认有、Release 默认没有）：缺它时本地 manage API bind 被沙盒静默拒——**应用进程活着但 curl 连接直接失败（HTTP 000）**，2026-11-28 本地 manage API 上线当天实测踩到并补上。
+**Release 已关 App Sandbox（2026-11-29 用户确认，onenote 同款）**：应用内更新要在退出后写 `.app` 所在目录，沙盒会拒；DebugProfile 仍开沙盒。两份 entitlements 仍保留 `com.apple.security.network.client` / `network.server`（debug 沙盒下缺 client 时 Dart HTTP 全被拒 `errno=1`、缺 server 时 manage API bind 被静默拒 HTTP 000，都是 2026-11-28 实测教训；**debug 因工具链临时注入 entitlement 不能用来验证联网**）。
 
 ## UI
 

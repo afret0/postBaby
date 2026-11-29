@@ -16,6 +16,7 @@ import 'sync/sync_engine.dart';
 import 'ui/home_page.dart';
 import 'ui/settings_dialog.dart';
 import 'ui/theme.dart';
+import 'update/update_flow.dart';
 
 final GlobalKey<NavigatorState> pbNavigatorKey = GlobalKey<NavigatorState>();
 
@@ -32,11 +33,15 @@ Future<void> main() async {
   final state = AppState(db, sync);
   await state.init();
   await state.manageApi.reload();
-  activeWindowSession?.onCloseFlush = state.flushPendingSave;
+  activeWindowSession?.onCloseFlush = () async {
+    await state.flushPendingSave();
+    await applyPendingUpdateOnExit();
+  };
   final bg = BgState(db);
   await bg.init();
   developer.log('done, postBaby 启动完成');
   runApp(PbApp(state: state, bg: bg));
+  unawaited(checkUpdateSilently());
 }
 
 bool isDesktopPlatform() {
@@ -71,6 +76,7 @@ class _PbAppState extends State<PbApp> {
       onExitRequested: () async {
         developer.log('hit, 应用退出前先落盘未保存修改');
         await widget.state.flushPendingSave();
+        await applyPendingUpdateOnExit();
         return AppExitResponse.exit;
       },
     );

@@ -1,0 +1,89 @@
+import 'dart:developer' as developer;
+
+import 'update_checker.dart';
+import 'update_installer.dart';
+
+typedef UpdateDownloader = Future<String> Function(String url, String fileName,
+    {required void Function(int received, int total) onProgress,
+    required bool Function() isCancelled});
+
+typedef ExistingDownloadCheck = Future<String?> Function(
+    String fileName, int expectedSize);
+
+class SilentUpdateDownload {
+  SilentUpdateDownload({
+    UpdateDownloader? downloader,
+    ExistingDownloadCheck? existingCheck,
+    bool? installSupported,
+  })  : _downloader = downloader ?? downloadUpdate,
+        _existingCheck = existingCheck ?? existingDownloadPath,
+        _installSupported = installSupported ?? canInstallInApp;
+
+  static SilentUpdateDownload instance = SilentUpdateDownload();
+
+  final UpdateDownloader _downloader;
+  final ExistingDownloadCheck _existingCheck;
+  final bool _installSupported;
+
+  String? version;
+  UpdateAsset? asset;
+  String? readyPath;
+  Object? error;
+  bool _running = false;
+  int _generation = 0;
+  Future<void>? _future;
+
+  bool matches(UpdateRelease release) => version == release.version;
+
+  bool get ready => readyPath != null;
+
+  void ensureStarted(UpdateRelease release) {
+    if (!_installSupported) {
+      developer.log('skip, 当前平台不支持应用内更新, 不下载');
+      return;
+    }
+    if (matches(release) && (ready || _running)) return;
+    final a = release.assetFor(updatePlatform);
+    if (a == null) {
+      developer.log('skip, release 没有当前平台产物, platform: $updatePlatform');
+      return;
+    }
+    version = release.version;
+    asset = a;
+    readyPath = null;
+    error = null;
+    developer.log(
+        'hit, 开始静默下载更新包, version: ${release.version}, size: ${a.size}');
+    final gen = ++_generation;
+    _running = true;
+    _future = () async {
+      try {
+        final existing = await _existingCheck(a.name, a.size);
+        if (_generation != gen) return;
+        if (existing != null) {
+          readyPath = existing;
+          developer.log('hit, 复用已下载更新包, path: $existing');
+          return;
+        }
+        final path = await _downloader(a.url, a.name,
+            onProgress: (r, t) {}, isCancelled: () => _generation != gen);
+        if (_generation != gen) return;
+        readyPath = path;
+        developer.log('done, 更新包静默下载完成, version: $version, path: $path');
+      } catch (err) {
+        if (_generation != gen) return;
+        error = err;
+        developer.log('fail, 更新包静默下载失败, version: $version, err: $err');
+      } finally {
+        if (_generation == gen) _running = false;
+      }
+    }();
+  }
+
+  Future<String> waitReady() async {
+    await _future;
+    final path = readyPath;
+    if (path != null) return path;
+    throw error ?? StateError('更新包尚未开始下载');
+  }
+}
