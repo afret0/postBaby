@@ -18,6 +18,7 @@ class Workspaces extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+@TableIndex(name: 'idx_collections_workspace', columns: {#workspaceId})
 class Collections extends Table {
   TextColumn get id => text()();
   TextColumn get workspaceId => text()();
@@ -31,6 +32,7 @@ class Collections extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+@TableIndex(name: 'idx_requests_collection', columns: {#collectionId})
 class Requests extends Table {
   TextColumn get id => text()();
   TextColumn get collectionId => text()();
@@ -52,6 +54,7 @@ class Requests extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+@TableIndex(name: 'idx_environments_workspace', columns: {#workspaceId})
 class Environments extends Table {
   TextColumn get id => text()();
   TextColumn get workspaceId => text()();
@@ -121,6 +124,8 @@ class Tombstones extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+@TableIndex(name: 'idx_history_record', columns: {#recordId, #createAt})
+@TableIndex(name: 'idx_history_create', columns: {#createAt})
 class HistoryEntries extends Table {
   TextColumn get id => text()();
   TextColumn get kind => text()();
@@ -459,7 +464,7 @@ class AppDb extends _$AppDb {
       );
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -475,6 +480,18 @@ class AppDb extends _$AppDb {
           }
           if (from < 4 && !await _columnExists('requests', 'examples')) {
             await m.addColumn(requests, requests.examples);
+          }
+          if (from < 5) {
+            await customStatement(
+                'CREATE INDEX IF NOT EXISTS idx_collections_workspace ON collections (workspace_id)');
+            await customStatement(
+                'CREATE INDEX IF NOT EXISTS idx_requests_collection ON requests (collection_id)');
+            await customStatement(
+                'CREATE INDEX IF NOT EXISTS idx_environments_workspace ON environments (workspace_id)');
+            await customStatement(
+                'CREATE INDEX IF NOT EXISTS idx_history_record ON history_entries (record_id, create_at)');
+            await customStatement(
+                'CREATE INDEX IF NOT EXISTS idx_history_create ON history_entries (create_at)');
           }
         },
       );
@@ -1008,8 +1025,13 @@ class AppDb extends _$AppDb {
     final maxBytes = maxMb * 1024 * 1024;
     var total = await _historyTotalBytes();
     if (total > maxBytes) {
-      final oldest = await (select(historyEntries)
-            ..orderBy([(t) => OrderingTerm.asc(t.createAt)]))
+      final oldest = await (selectOnly(historyEntries)
+            ..addColumns([historyEntries.id, historyEntries.size])
+            ..orderBy([OrderingTerm.asc(historyEntries.createAt)]))
+          .map((row) => (
+                id: row.read(historyEntries.id)!,
+                size: row.read(historyEntries.size)!,
+              ))
           .get();
       final dropIds = <String>[];
       for (final row in oldest) {

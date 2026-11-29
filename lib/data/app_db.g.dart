@@ -4278,6 +4278,26 @@ abstract class _$AppDb extends GeneratedDatabase {
   late final $SyncConflictsTable syncConflicts = $SyncConflictsTable(this);
   late final $TombstonesTable tombstones = $TombstonesTable(this);
   late final $HistoryEntriesTable historyEntries = $HistoryEntriesTable(this);
+  late final Index idxCollectionsWorkspace = Index(
+    'idx_collections_workspace',
+    'CREATE INDEX idx_collections_workspace ON collections (workspace_id)',
+  );
+  late final Index idxRequestsCollection = Index(
+    'idx_requests_collection',
+    'CREATE INDEX idx_requests_collection ON requests (collection_id)',
+  );
+  late final Index idxEnvironmentsWorkspace = Index(
+    'idx_environments_workspace',
+    'CREATE INDEX idx_environments_workspace ON environments (workspace_id)',
+  );
+  late final Index idxHistoryRecord = Index(
+    'idx_history_record',
+    'CREATE INDEX idx_history_record ON history_entries (record_id, create_at)',
+  );
+  late final Index idxHistoryCreate = Index(
+    'idx_history_create',
+    'CREATE INDEX idx_history_create ON history_entries (create_at)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -4294,6 +4314,11 @@ abstract class _$AppDb extends GeneratedDatabase {
     syncConflicts,
     tombstones,
     historyEntries,
+    idxCollectionsWorkspace,
+    idxRequestsCollection,
+    idxEnvironmentsWorkspace,
+    idxHistoryRecord,
+    idxHistoryCreate,
   ];
 }
 

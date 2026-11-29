@@ -16,6 +16,7 @@ import (
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
+	"golang.org/x/crypto/bcrypt"
 	_ "modernc.org/sqlite"
 )
 
@@ -119,6 +120,7 @@ type store interface {
 	createSession(ctx context.Context, s session) error
 	sessionByToken(ctx context.Context, token string) (*session, error)
 	deleteSession(ctx context.Context, token string) error
+	purgeExpiredSessions(ctx context.Context) (int64, error)
 	getFile(ctx context.Context, userID, path string) (*syncFile, error)
 	putFile(ctx context.Context, f syncFile) error
 	deleteFile(ctx context.Context, userID, path string) error
@@ -143,13 +145,35 @@ func newID() string {
 }
 
 func hashPassword(password string) string {
+	pre := sha256.Sum256([]byte(password))
+	sum, err := bcrypt.GenerateFromPassword([]byte(hex.EncodeToString(pre[:])), bcrypt.DefaultCost)
+	if err != nil {
+		slog.Error("fail, bcrypt 生成失败回退旧格式", "err", err)
+		return legacyHashPassword(password)
+	}
+	return "bcrypt$" + string(sum)
+}
+
+func checkPassword(password, stored string) bool {
+	if encoded, ok := strings.CutPrefix(stored, "bcrypt$"); ok {
+		pre := sha256.Sum256([]byte(password))
+		return bcrypt.CompareHashAndPassword([]byte(encoded), []byte(hex.EncodeToString(pre[:]))) == nil
+	}
+	return checkLegacyPassword(password, stored)
+}
+
+func passwordNeedsUpgrade(stored string) bool {
+	return !strings.HasPrefix(stored, "bcrypt$")
+}
+
+func legacyHashPassword(password string) string {
 	salt := make([]byte, 8)
 	_, _ = rand.Read(salt)
 	sum := sha256.Sum256(append(salt, []byte(password)...))
 	return hex.EncodeToString(salt) + "$" + hex.EncodeToString(sum[:])
 }
 
-func checkPassword(password, stored string) bool {
+func checkLegacyPassword(password, stored string) bool {
 	parts := strings.SplitN(stored, "$", 2)
 	if len(parts) != 2 {
 		return false

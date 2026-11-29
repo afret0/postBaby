@@ -166,6 +166,14 @@ func (s *mongoStore) deleteSession(ctx context.Context, token string) error {
 	return err
 }
 
+func (s *mongoStore) purgeExpiredSessions(ctx context.Context) (int64, error) {
+	res, err := s.db.Collection("sessions").DeleteMany(ctx, bson.M{"expireAt": bson.M{"$lt": nowMs()}})
+	if err != nil {
+		return 0, err
+	}
+	return res.DeletedCount, nil
+}
+
 func (s *mongoStore) getFile(ctx context.Context, userID, path string) (*syncFile, error) {
 	var f syncFile
 	err := s.db.Collection("sync_files").FindOne(ctx, bson.M{"userId": userID, "path": path}).Decode(&f)

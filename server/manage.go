@@ -177,6 +177,8 @@ func (s *apiServer) handleManageWorkspace(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusBadRequest, "name required")
 		return
 	}
+	unlock := s.lockManage(s.currentUser(r).ID)
+	defer unlock()
 	m, err := s.loadManifest(r)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "load manifest failed")
@@ -234,6 +236,8 @@ func (s *apiServer) handleManageCollection(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusBadRequest, "name required")
 		return
 	}
+	unlock := s.lockManage(s.currentUser(r).ID)
+	defer unlock()
 	m, err := s.loadManifest(r)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "load manifest failed")

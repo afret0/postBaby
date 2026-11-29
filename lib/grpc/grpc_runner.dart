@@ -124,7 +124,11 @@ class GrpcResult {
     16: 'UNAUTHENTICATED',
   };
 
-  String get messagesText {
+  String? _messagesTextCache;
+
+  String get messagesText => _messagesTextCache ??= _buildMessagesText();
+
+  String _buildMessagesText() {
     if (messages.length == 1) {
       return _encodePretty(messages.first);
     }

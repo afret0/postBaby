@@ -9,11 +9,13 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 type apiServer struct {
-	cfg config
-	st  store
+	cfg      config
+	st       store
+	manageMu sync.Map
 }
 
 type ctxKey string
@@ -44,6 +46,13 @@ func readJSON(r *http.Request, v any, maxBytes int64) error {
 func (s *apiServer) currentUser(r *http.Request) *user {
 	u, _ := r.Context().Value(ctxUserKey).(*user)
 	return u
+}
+
+func (s *apiServer) lockManage(userID string) func() {
+	v, _ := s.manageMu.LoadOrStore(userID, &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
 }
 
 func (s *apiServer) auth(next http.HandlerFunc, requireAdmin bool) http.HandlerFunc {
@@ -141,6 +150,13 @@ func (s *apiServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "wrong username or password")
 		return
 	}
+	if passwordNeedsUpgrade(u.PasswordHash) {
+		if err := s.st.setPassword(ctx, u.ID, hashPassword(body.Password)); err != nil {
+			slog.Error("fail, 旧密码哈希升级失败", "username", u.Username, "err", err)
+		} else {
+			slog.Info("hit, 旧密码哈希已升级为bcrypt", "username", u.Username)
+		}
+	}
 	sess := session{
 		Token:    newID() + newID(),
 		UserID:   u.ID,
@@ -150,6 +166,11 @@ func (s *apiServer) handleLogin(w http.ResponseWriter, r *http.Request) {
 		slog.Error("fail, 会话创建失败", "err", err)
 		writeErr(w, http.StatusInternalServerError, "session create failed")
 		return
+	}
+	if removed, err := s.st.purgeExpiredSessions(ctx); err != nil {
+		slog.Error("fail, 过期会话清理失败", "err", err)
+	} else if removed > 0 {
+		slog.Info("done, 过期会话已清理", "removed", removed)
 	}
 	slog.Info("done, 登录成功", "username", u.Username, "isAdmin", u.IsAdmin)
 	writeJSON(w, http.StatusOK, map[string]any{

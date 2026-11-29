@@ -4,8 +4,8 @@ import 'package:flutter/services.dart';
 import '../grpc/grpc_runner.dart';
 import '../http/request_runner.dart';
 import '../state/app_state.dart';
+import 'code_pane.dart';
 import 'examples_dialog.dart';
-import 'json_highlight.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -313,85 +313,7 @@ class _ResponseViewerState extends State<ResponseViewer>
             style: TextStyle(color: pbOf(context).inkFaint, fontSize: textBody)),
       );
     }
-    return _codePane(text, highlight: usePretty);
-  }
-
-  Widget _codePane(String text,
-      {bool highlight = false, Widget? header}) {
-    final tokens = pbOf(context);
-    final lines = text.split('\n');
-    return Scrollbar(
-      child: SingleChildScrollView(
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: SelectionArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(0, spaceSm, spaceMd, spaceMd),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (header != null)
-                    Padding(
-                      padding: const EdgeInsets.only(
-                          left: spaceLg, bottom: spaceSm),
-                      child: header,
-                    ),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SelectionContainer.disabled(
-                        child: SizedBox(
-                          width: 46,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              for (var i = 0; i < lines.length; i++)
-                                Text(
-                                  '${i + 1}',
-                                  style: TextStyle(
-                                    fontFamily: monoFamily,
-                                    fontFamilyFallback: cjkMonoFallback,
-                                    fontSize: textMono,
-                                    height: monoLineHeight,
-                                    color: tokens.inkFaint
-                                        .withValues(alpha: 0.6),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: spaceMd),
-                      highlight
-                          ? Text.rich(
-                              TextSpan(children: highlightJsonSpans(text, tokens)),
-                              style: TextStyle(
-                                fontFamily: monoFamily,
-                                fontFamilyFallback: cjkMonoFallback,
-                                fontSize: textMono,
-                                height: monoLineHeight,
-                                color: tokens.ink,
-                              ),
-                            )
-                          : Text(
-                              text,
-                              style: TextStyle(
-                                fontFamily: monoFamily,
-                                fontFamilyFallback: cjkMonoFallback,
-                                fontSize: textMono,
-                                height: monoLineHeight,
-                                color: tokens.ink,
-                              ),
-                            ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+    return CodePane(text: text, highlight: usePretty);
   }
 
   Widget _grpcPane(GrpcResult grpc, PbTokens tokens) {
@@ -489,8 +411,8 @@ class _ResponseViewerState extends State<ResponseViewer>
             style: TextStyle(color: tokens.inkFaint, fontSize: textBody)),
       );
     }
-    return _codePane(
-      text.isEmpty ? details : text,
+    return CodePane(
+      text: text.isEmpty ? details : text,
       highlight: text.isNotEmpty,
       header: details.isNotEmpty && text.isNotEmpty
           ? Text(
@@ -582,6 +504,6 @@ class _ResponseViewerState extends State<ResponseViewer>
         ..writeln()
         ..writeln(prepared.body);
     }
-    return _codePane(lines.toString());
+    return CodePane(text: lines.toString());
   }
 }

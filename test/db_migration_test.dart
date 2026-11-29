@@ -37,6 +37,45 @@ void main() {
     await dir.delete(recursive: true);
   });
 
+  test('v4 老库升级补建热点索引', () async {
+    final dir = await Directory.systemTemp.createTemp('pb_migration');
+    final file = await _seedDb(dir, 4);
+    final db = AppDb(NativeDatabase(file));
+    final rows = await db
+        .customSelect(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%'")
+        .get();
+    expect(
+        rows.map((r) => r.data['name']).toSet(),
+        containsAll([
+          'idx_collections_workspace',
+          'idx_requests_collection',
+          'idx_environments_workspace',
+          'idx_history_record',
+          'idx_history_create',
+        ]));
+    await db.close();
+    await dir.delete(recursive: true);
+  });
+
+  test('全新库建出热点索引', () async {
+    final db = AppDb(NativeDatabase.memory());
+    final rows = await db
+        .customSelect(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_%'")
+        .get();
+    expect(
+        rows.map((r) => r.data['name']).toSet(),
+        containsAll([
+          'idx_collections_workspace',
+          'idx_requests_collection',
+          'idx_environments_workspace',
+          'idx_history_record',
+          'idx_history_create',
+        ]));
+    await db.close();
+  });
+
   test('v1 老库顺序升级补齐表与列', () async {
     final dir = await Directory.systemTemp.createTemp('pb_migration');
     final file = await _seedDb(dir, 1, dropFolder: true, dropExamples: true);

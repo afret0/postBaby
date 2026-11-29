@@ -31,7 +31,7 @@ class HttpResult {
     this.status = 0,
     this.statusText = '',
     this.headers = const [],
-    this.bodyBytes,
+    this._bodyBytes,
     this.contentType = '',
     this.elapsedMs = 0,
     this.redirects = 0,
@@ -43,36 +43,59 @@ class HttpResult {
   final int status;
   final String statusText;
   final List<MapEntry<String, String>> headers;
-  final Uint8List? bodyBytes;
   final String contentType;
   final int elapsedMs;
   final int redirects;
   final String finalUrl;
   final String? error;
 
-  int get sizeBytes => bodyBytes?.length ?? 0;
+  Uint8List? _bodyBytes;
+  String? _bodyTextCache;
+  String? _prettyBodyCache;
+  bool _prettyBodyComputed = false;
+
+  Uint8List? get bodyBytes => _bodyBytes;
+
+  set bodyBytes(Uint8List? value) {
+    _bodyBytes = value;
+    _bodyTextCache = null;
+    _prettyBodyCache = null;
+    _prettyBodyComputed = false;
+  }
+
+  int get sizeBytes => _bodyBytes?.length ?? 0;
 
   String get bodyText {
-    final bytes = bodyBytes;
-    if (bytes == null || bytes.isEmpty) {
-      return '';
+    final cached = _bodyTextCache;
+    if (cached != null) {
+      return cached;
     }
-    try {
-      return utf8.decode(bytes, allowMalformed: false);
-    } catch (_) {
-      return latin1.decode(bytes);
+    final bytes = _bodyBytes;
+    var text = '';
+    if (bytes != null && bytes.isNotEmpty) {
+      try {
+        text = utf8.decode(bytes, allowMalformed: false);
+      } catch (_) {
+        text = latin1.decode(bytes);
+      }
     }
+    _bodyTextCache = text;
+    return text;
   }
 
   String? get prettyBody {
-    if (!contentType.contains('json')) {
-      return null;
+    if (!_prettyBodyComputed) {
+      _prettyBodyComputed = true;
+      if (contentType.contains('json')) {
+        try {
+          _prettyBodyCache =
+              const JsonEncoder.withIndent('  ').convert(jsonDecode(bodyText));
+        } catch (_) {
+          _prettyBodyCache = null;
+        }
+      }
     }
-    try {
-      return const JsonEncoder.withIndent('  ').convert(jsonDecode(bodyText));
-    } catch (_) {
-      return null;
-    }
+    return _prettyBodyCache;
   }
 }
 

@@ -176,14 +176,14 @@ class AppState extends ChangeNotifier {
       for (final collection in collections)
         ...await db.requestsOf(collection.id),
     ];
+    final allSettings = await db.settingsMap();
     collapsedCollections = {
       for (final collection in collections)
-        if (await db.setting(
-                '${AppDb.collapsedCollectionKeyPrefix}${collection.id}') ==
+        if (allSettings[
+                '${AppDb.collapsedCollectionKeyPrefix}${collection.id}'] ==
             'true')
           collection.id,
     };
-    final allSettings = await db.settingsMap();
     collapsedFolders = {
       for (final collection in collections)
         for (final entry in allSettings.entries)

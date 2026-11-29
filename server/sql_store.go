@@ -24,6 +24,9 @@ func openSQLStore(ctx context.Context, driver, dsn string) (*sqlStore, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", driver, err)
 	}
+	if driver == "sqlite" {
+		db.SetMaxOpenConns(1)
+	}
 	if err := db.PingContext(ctx); err != nil {
 		return nil, fmt.Errorf("ping %s: %w", driver, err)
 	}
@@ -173,17 +176,22 @@ func (s *sqlStore) listUsers(ctx context.Context, offset, limit int64) ([]user, 
 }
 
 func (s *sqlStore) deleteUser(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 	for _, stmt := range []string{
 		"DELETE FROM sessions WHERE user_id=" + s.ph(1),
 		"DELETE FROM sync_files WHERE user_id=" + s.ph(1),
 		"DELETE FROM docs WHERE user_id=" + s.ph(1),
 		"DELETE FROM users WHERE id=" + s.ph(1),
 	} {
-		if _, err := s.db.ExecContext(ctx, stmt, id); err != nil {
+		if _, err := tx.ExecContext(ctx, stmt, id); err != nil {
 			return err
 		}
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (s *sqlStore) setPassword(ctx context.Context, id, passwordHash string) error {
@@ -218,13 +226,21 @@ func (s *sqlStore) deleteSession(ctx context.Context, token string) error {
 	return err
 }
 
+func (s *sqlStore) purgeExpiredSessions(ctx context.Context) (int64, error) {
+	res, err := s.db.ExecContext(ctx, "DELETE FROM sessions WHERE expire_at < "+s.ph(1), nowMs())
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 func fileKey(userID, path string) string { return userID + "/" + path }
 
 func (s *sqlStore) getFile(ctx context.Context, userID, path string) (*syncFile, error) {
 	var f syncFile
 	err := s.db.QueryRowContext(ctx,
-		fmt.Sprintf("SELECT id,user_id,path,content,etag,update_at FROM sync_files WHERE user_id=%s AND path=%s", s.ph(1), s.ph(2)),
-		userID, path).Scan(&f.Key, &f.UserID, &f.Path, &f.Content, &f.Etag, &f.UpdateAt)
+		"SELECT id,user_id,path,content,etag,update_at FROM sync_files WHERE id="+s.ph(1),
+		fileKey(userID, path)).Scan(&f.Key, &f.UserID, &f.Path, &f.Content, &f.Etag, &f.UpdateAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errNotFound
 	}
@@ -236,27 +252,21 @@ func (s *sqlStore) getFile(ctx context.Context, userID, path string) (*syncFile,
 
 func (s *sqlStore) putFile(ctx context.Context, f syncFile) error {
 	f.Key = fileKey(f.UserID, f.Path)
-	_, err := s.getFile(ctx, f.UserID, f.Path)
-	if errors.Is(err, errNotFound) {
-		_, err = s.db.ExecContext(ctx,
-			fmt.Sprintf("INSERT INTO sync_files (id,user_id,path,content,etag,update_at) VALUES (%s,%s,%s,%s,%s,%s)",
-				s.ph(1), s.ph(2), s.ph(3), s.ph(4), s.ph(5), s.ph(6)),
-			f.Key, f.UserID, f.Path, f.Content, f.Etag, f.UpdateAt)
-		return err
+	stmt := fmt.Sprintf(`INSERT INTO sync_files (id,user_id,path,content,etag,update_at) VALUES (%s,%s,%s,%s,%s,%s)
+		ON CONFLICT(id) DO UPDATE SET content=excluded.content, etag=excluded.etag, update_at=excluded.update_at`,
+		s.ph(1), s.ph(2), s.ph(3), s.ph(4), s.ph(5), s.ph(6))
+	if s.driver == "mysql" {
+		stmt = fmt.Sprintf(`INSERT INTO sync_files (id,user_id,path,content,etag,update_at) VALUES (%s,%s,%s,%s,%s,%s)
+			ON DUPLICATE KEY UPDATE content=VALUES(content), etag=VALUES(etag), update_at=VALUES(update_at)`,
+			s.ph(1), s.ph(2), s.ph(3), s.ph(4), s.ph(5), s.ph(6))
 	}
-	if err != nil {
-		return err
-	}
-	_, err = s.db.ExecContext(ctx,
-		fmt.Sprintf("UPDATE sync_files SET content=%s,etag=%s,update_at=%s WHERE user_id=%s AND path=%s",
-			s.ph(1), s.ph(2), s.ph(3), s.ph(4), s.ph(5)),
-		f.Content, f.Etag, f.UpdateAt, f.UserID, f.Path)
+	_, err := s.db.ExecContext(ctx, stmt, f.Key, f.UserID, f.Path, f.Content, f.Etag, f.UpdateAt)
 	return err
 }
 
 func (s *sqlStore) deleteFile(ctx context.Context, userID, path string) error {
 	_, err := s.db.ExecContext(ctx,
-		fmt.Sprintf("DELETE FROM sync_files WHERE user_id=%s AND path=%s", s.ph(1), s.ph(2)), userID, path)
+		"DELETE FROM sync_files WHERE id="+s.ph(1), fileKey(userID, path))
 	return err
 }
 
@@ -279,21 +289,20 @@ func (s *sqlStore) listFiles(ctx context.Context, userID string) ([]syncFile, er
 }
 
 func (s *sqlStore) upsertDoc(ctx context.Context, d publishDoc) error {
-	_, err := s.getDoc(ctx, d.ID)
-	if errors.Is(err, errNotFound) {
-		_, err = s.db.ExecContext(ctx,
-			fmt.Sprintf("INSERT INTO docs (id,user_id,name,password,collection,update_at) VALUES (%s,%s,%s,%s,%s,%s)",
-				s.ph(1), s.ph(2), s.ph(3), s.ph(4), s.ph(5), s.ph(6)),
-			d.ID, d.UserID, d.Name, d.Password, d.Collection, d.UpdateAt)
-		return err
+	stmt := fmt.Sprintf(`INSERT INTO docs (id,user_id,name,password,collection,update_at) VALUES (%s,%s,%s,%s,%s,%s)
+		ON CONFLICT(id) DO UPDATE SET name=excluded.name, password=excluded.password, collection=excluded.collection, update_at=excluded.update_at
+		WHERE docs.user_id=excluded.user_id`,
+		s.ph(1), s.ph(2), s.ph(3), s.ph(4), s.ph(5), s.ph(6))
+	if s.driver == "mysql" {
+		stmt = fmt.Sprintf(`INSERT INTO docs (id,user_id,name,password,collection,update_at) VALUES (%s,%s,%s,%s,%s,%s)
+			ON DUPLICATE KEY UPDATE
+			name=IF(user_id=VALUES(user_id), VALUES(name), name),
+			password=IF(user_id=VALUES(user_id), VALUES(password), password),
+			collection=IF(user_id=VALUES(user_id), VALUES(collection), collection),
+			update_at=IF(user_id=VALUES(user_id), VALUES(update_at), update_at)`,
+			s.ph(1), s.ph(2), s.ph(3), s.ph(4), s.ph(5), s.ph(6))
 	}
-	if err != nil {
-		return err
-	}
-	_, err = s.db.ExecContext(ctx,
-		fmt.Sprintf("UPDATE docs SET name=%s,password=%s,collection=%s,update_at=%s WHERE id=%s AND user_id=%s",
-			s.ph(1), s.ph(2), s.ph(3), s.ph(4), s.ph(5), s.ph(6)),
-		d.Name, d.Password, d.Collection, d.UpdateAt, d.ID, d.UserID)
+	_, err := s.db.ExecContext(ctx, stmt, d.ID, d.UserID, d.Name, d.Password, d.Collection, d.UpdateAt)
 	return err
 }
 
