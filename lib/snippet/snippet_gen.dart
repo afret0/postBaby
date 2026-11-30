@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../data/app_db.dart';
+import '../http/variable_resolver.dart';
 
 class SnippetUrlParts {
   const SnippetUrlParts({
@@ -76,11 +77,15 @@ class SnippetInput {
     return null;
   }
 
-  factory SnippetInput.fromRequest(Request request) {
-    var url = request.url.trim();
+  factory SnippetInput.fromRequest(Request request,
+      {Map<String, String> vars = const {}}) {
+    final resolver = VarResolver(vars);
+    String resolve(String text) => resolver.resolve(text).text;
+    var url = resolve(request.url.trim());
     final query = [
       for (final entry in KvEntry.listFromJson(request.params))
-        if (entry.enabled && entry.key.isNotEmpty) '${entry.key}=${entry.value}',
+        if (entry.enabled && entry.key.isNotEmpty)
+          '${resolve(entry.key)}=${resolve(entry.value)}',
     ];
     if (query.isNotEmpty) {
       url += (url.contains('?') ? '&' : '?') + query.join('&');
@@ -88,7 +93,7 @@ class SnippetInput {
     final headers = [
       for (final entry in KvEntry.listFromJson(request.headers))
         if (entry.enabled && entry.key.trim().isNotEmpty)
-          MapEntry(entry.key.trim(), entry.value),
+          MapEntry(resolve(entry.key.trim()), resolve(entry.value)),
     ];
     var bodyMode = request.bodyMode;
     var bodyText = '';
@@ -96,22 +101,22 @@ class SnippetInput {
     var form = <MapEntry<String, String>>[];
     switch (bodyMode) {
       case 'json':
-        bodyText = request.body;
+        bodyText = resolve(request.body);
         try {
-          final decoded = jsonDecode(request.body);
+          final decoded = jsonDecode(bodyText);
           bodyText = const JsonEncoder.withIndent('  ').convert(decoded);
           bodyIsJson = true;
         } catch (_) {
           bodyIsJson = false;
         }
       case 'raw':
-        bodyText = request.body;
+        bodyText = resolve(request.body);
       case 'urlencoded':
       case 'formdata':
         form = [
           for (final entry in KvEntry.listFromJson(request.body))
             if (entry.enabled && entry.key.isNotEmpty)
-              MapEntry(entry.key, entry.value),
+              MapEntry(resolve(entry.key), resolve(entry.value)),
         ];
       default:
         bodyMode = 'none';

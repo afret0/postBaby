@@ -309,14 +309,14 @@ class _Row {
   });
 
   factory _Row.of(KvEntry entry) => _Row(
-        key: TextEditingController(text: entry.key),
+        key: PbVarEditingController(text: entry.key),
         value: PbVarEditingController(text: entry.value),
         description: TextEditingController(text: entry.description),
         enabled: entry.enabled,
         secret: entry.secret,
       );
 
-  final TextEditingController key;
+  final PbVarEditingController key;
   final PbVarEditingController value;
   final TextEditingController description;
   bool enabled;

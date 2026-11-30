@@ -92,7 +92,11 @@ class _HeaderPresetDialogState extends State<_HeaderPresetDialog> {
                                 const SizedBox(width: spaceSm),
                                 Expanded(
                                   flex: 2,
-                                  child: _field(_rows[i].key, 'Key', tokens),
+                                  child: PbVarHover(
+                                    controller: _rows[i].key,
+                                    varsOf: widget.state.effectiveVars,
+                                    child: _field(_rows[i].key, 'Key', tokens),
+                                  ),
                                 ),
                                 const SizedBox(width: spaceSm),
                                 Expanded(
@@ -187,12 +191,12 @@ class _PresetRow {
 
   factory _PresetRow.of(HeaderPreset preset) => _PresetRow(
         name: TextEditingController(text: preset.name),
-        key: TextEditingController(text: preset.key),
+        key: PbVarEditingController(text: preset.key),
         value: PbVarEditingController(text: preset.value),
       );
 
   final TextEditingController name;
-  final TextEditingController key;
+  final PbVarEditingController key;
   final PbVarEditingController value;
 
   void dispose() {

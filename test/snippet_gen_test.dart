@@ -84,6 +84,71 @@ void main() {
       expect(input.headerValue('content-type'),
           'application/x-www-form-urlencoded');
     });
+
+    test('vars resolve url, header key/value, params and json body', () {
+      final input = SnippetInput.fromRequest(
+        _request(
+          url: '{{http://}}{{host}}:{{game-port}}/x',
+          headers: [KvEntry(key: '{{token_1}}', value: '{{token_1_value}}')],
+          params: [KvEntry(key: '{{pkey}}', value: '{{pval}}')],
+          body: '{"uid": "{{uid}}"}',
+        ),
+        vars: {
+          'http://': 'http://',
+          'host': '127.0.0.1',
+          'game-port': '10005',
+          'token_1': 'authorization',
+          'token_1_value': 'Bearer abc',
+          'pkey': 'a',
+          'pval': '1',
+          'uid': '42',
+        },
+      );
+      expect(input.url, 'http://127.0.0.1:10005/x?a=1');
+      expect(input.headers.first.key, 'authorization');
+      expect(input.headers.first.value, 'Bearer abc');
+      expect(input.bodyText.contains('"42"'), true);
+      expect(input.bodyIsJson, true);
+      final out = snippetLanguageById('curl')!.generate(input);
+      expect(out.contains("'authorization: Bearer abc'"), true);
+      expect(out.contains('{{'), false);
+    });
+
+    test('undefined vars stay raw when vars given', () {
+      final input = SnippetInput.fromRequest(
+        _request(
+          url: '{{host}}/x',
+          headers: [KvEntry(key: '{{nope}}', value: '{{missing}}')],
+        ),
+        vars: {'other': 'x'},
+      );
+      expect(input.url, '{{host}}/x');
+      expect(input.headers.first.key, '{{nope}}');
+      expect(input.headers.first.value, '{{missing}}');
+    });
+
+    test('resolved content-type key suppresses auto add', () {
+      final input = SnippetInput.fromRequest(
+        _request(
+          headers: [KvEntry(key: '{{ct}}', value: 'application/vnd+json')],
+          body: '{}',
+        ),
+        vars: {'ct': 'Content-Type'},
+      );
+      expect(input.headers.length, 1);
+      expect(input.headerValue('content-type'), 'application/vnd+json');
+    });
+
+    test('kv body vars resolve', () {
+      final input = SnippetInput.fromRequest(
+        _request(
+          bodyMode: 'urlencoded',
+          body: KvEntry.listToJson([KvEntry(key: '{{k}}', value: '{{v}}')]),
+        ),
+        vars: {'k': 'uid', 'v': '42'},
+      );
+      expect(input.formEncoded, 'uid=42');
+    });
   });
 
   group('curl', () {

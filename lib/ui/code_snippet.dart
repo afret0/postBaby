@@ -101,7 +101,8 @@ class CodeSnippetPane extends StatelessWidget {
     } else if (request.method == 'GRPC') {
       hint = 'gRPC 请求暂不支持代码示例';
     } else {
-      snippet = language.generate(SnippetInput.fromRequest(request));
+      snippet = language.generate(
+          SnippetInput.fromRequest(request, vars: state.effectiveVars()));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

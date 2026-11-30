@@ -2,7 +2,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:postbaby/data/app_db.dart';
 import 'package:postbaby/ui/theme.dart';
+import 'package:postbaby/ui/variables_editor.dart';
 import 'package:postbaby/ui/widgets.dart';
 
 void main() {
@@ -54,10 +56,12 @@ void main() {
     ));
   }
 
-  Offset charCenter(WidgetTester tester, int offset) {
-    final editable = tester.renderObject<RenderEditable>(
-      find.byElementPredicate((e) => e.renderObject is RenderEditable),
-    );
+  Offset charCenter(WidgetTester tester, int offset, {int index = 0}) {
+    final editable = tester
+        .renderObjectList<RenderEditable>(
+          find.byElementPredicate((e) => e.renderObject is RenderEditable),
+        )
+        .elementAt(index);
     final rect = editable.getLocalRectForCaret(TextPosition(offset: offset));
     return editable.localToGlobal(rect.center);
   }
@@ -119,5 +123,54 @@ void main() {
     controller.text = '{{host}}/edited';
     await tester.pump();
     expect(find.text('example.com'), findsNothing);
+  });
+
+  testWidgets('KvEditor key 列悬停变量显示解析后的值', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: buildPbTheme(Brightness.dark),
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 900,
+            child: KvEditor(
+              entries: [
+                KvEntry(key: '{{token_1}}', value: '{{token_1_value}}'),
+              ],
+              onChanged: (_) {},
+              varsOf: () => {
+                'token_1': 'authorization',
+                'token_1_value': 'Bearer abc',
+              },
+            ),
+          ),
+        ),
+      ),
+    ));
+    await hoverAt(tester, charCenter(tester, 3));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('authorization'), findsOneWidget);
+  });
+
+  testWidgets('KvEditor key 列未定义变量提示未定义', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: buildPbTheme(Brightness.dark),
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 900,
+            child: KvEditor(
+              entries: [KvEntry(key: '{{nope}}', value: 'x')],
+              onChanged: (_) {},
+              varsOf: () => {},
+            ),
+          ),
+        ),
+      ),
+    ));
+    await hoverAt(tester, charCenter(tester, 3));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('「nope」未定义'), findsOneWidget);
   });
 }
