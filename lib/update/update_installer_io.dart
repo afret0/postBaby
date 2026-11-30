@@ -92,6 +92,7 @@ Future<PendingUpdate> _prepareMac(String dmgPath, String version) async {
           'cp', [], '拷出更新应用失败: ${copy.stderr}', copy.exitCode);
     }
     await Process.run('hdiutil', ['detach', mount]);
+    await clearQuarantine('${staging.path}/postbaby.app');
     final script = File('${staging.path}/apply.sh');
     script.writeAsStringSync(macApplyScript(
         pid: pid, stagingDir: staging.path, targetApp: target));
@@ -156,4 +157,11 @@ Future<PendingUpdate> _prepareWindows(String zipPath, String version) async {
 
 Future<void> _startDetached(String executable, List<String> arguments) async {
   await Process.start(executable, arguments, mode: ProcessStartMode.detached);
+}
+
+Future<void> clearQuarantine(String path) async {
+  if (!Platform.isMacOS) return;
+  if (await clearQuarantineAt(path)) {
+    developer.log('done, 已清除隔离标记, path: $path');
+  }
 }

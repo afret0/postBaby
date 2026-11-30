@@ -1,6 +1,6 @@
 # postBaby
 
-精简版 Postman：Flutter 多端客户端（macOS / Windows / Web）+ Go 独立服务端。安装包与更新见 [Releases](https://github.com/afret0/postBaby/releases)（客户端静默下载新版本，重启后生效）。
+精简版 Postman：Flutter 多端客户端（macOS / Windows / Web）+ Go 独立服务端。安装包与更新见 [Releases](https://github.com/afret0/postBaby/releases)（客户端静默下载新版本，重启后生效）。macOS 包未做 Apple 公证：浏览器下载安装后首启若提示「Apple 无法验证」，到系统设置 → 隐私与安全性点「仍要打开」；启动后应用会自动清除自身隔离标记，之后启动与应用内更新替换均不再弹窗。
 
 ## 服务端部署（test-ecs）
 

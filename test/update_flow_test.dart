@@ -88,6 +88,9 @@ void main() {
     expect(script, contains('while kill -0 4321 2>/dev/null; do sleep 0.3; done'));
     expect(script.indexOf('rm -rf "/Applications/postbaby.app"'),
         lessThan(script.indexOf('cp -R "/tmp/stage/postbaby.app"')));
+    expect(script, contains('xattr -dr com.apple.quarantine "/Applications/postbaby.app"'));
+    expect(script.indexOf('xattr -dr'),
+        greaterThan(script.indexOf('cp -R "/tmp/stage/postbaby.app"')));
     expect(script, contains('rm -rf "/tmp/stage"'));
     expect(script.contains('open '), isFalse);
   });

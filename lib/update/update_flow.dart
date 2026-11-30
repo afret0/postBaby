@@ -1,4 +1,5 @@
 import 'dart:developer' as developer;
+import 'dart:io';
 
 import 'app_version.dart';
 import 'update_apply.dart';
@@ -30,6 +31,15 @@ Future<void> checkUpdateSilently() async {
     developer.log('done, 新版本已就绪退出后自动替换, version: ${release.version}');
   } catch (err) {
     developer.log('fail, 更新包准备失败, version: ${release.version}, err: $err');
+  }
+}
+
+Future<void> clearSelfQuarantine() async {
+  if (!Platform.isMacOS) return;
+  final app = macAppBundlePath(Platform.resolvedExecutable);
+  if (app == null) return;
+  if (await clearQuarantineAt(app)) {
+    developer.log('done, 已清除自身隔离标记, path: $app');
   }
 }
 

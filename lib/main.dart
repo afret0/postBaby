@@ -41,6 +41,7 @@ Future<void> main() async {
   await bg.init();
   developer.log('done, postBaby 启动完成');
   runApp(PbApp(state: state, bg: bg));
+  unawaited(clearSelfQuarantine());
   unawaited(checkUpdateSilently());
 }
 
