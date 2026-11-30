@@ -1,5 +1,6 @@
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:postbaby/data/app_db.dart';
 import 'package:postbaby/state/app_state.dart';
@@ -212,6 +213,52 @@ void main() {
     expect(state.environments.firstWhere((e) => e.id == aId).name, 'A2');
     expect(tester.widget<TextField>(nameField).controller!.text, 'A2',
         reason: '搜索触发的重建不得重置名称输入');
+
+    await shutdown(state);
+  });
+
+  testWidgets('点遮罩关闭弹窗变量草稿也落库', (tester) async {
+    final state = await boot();
+    final aId = state.environments.firstWhere((e) => e.name == 'A').id;
+    await state.saveEnvironmentVars(
+        aId, 'A', [KvEntry(key: 'host', value: 'old-host')]);
+    await pumpHome(tester, state);
+    await tester.tap(find.byTooltip('编辑环境变量'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+        find.widgetWithText(TextField, 'old-host'), 'new-host');
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(8, 8));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing, reason: '遮罩点击应关闭弹窗');
+    final saved = KvEntry.listFromJson(
+        state.environments.firstWhere((e) => e.id == aId).vars);
+    expect(saved.firstWhere((e) => e.key == 'host').value, 'new-host',
+        reason: '遮罩关闭不得丢变量草稿');
+
+    await shutdown(state);
+  });
+
+  testWidgets('Esc 关闭弹窗变量草稿也落库', (tester) async {
+    final state = await boot();
+    final aId = state.environments.firstWhere((e) => e.name == 'A').id;
+    await state.saveEnvironmentVars(
+        aId, 'A', [KvEntry(key: 'host', value: 'old-host')]);
+    await pumpHome(tester, state);
+    await tester.tap(find.byTooltip('编辑环境变量'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+        find.widgetWithText(TextField, 'old-host'), 'esc-host');
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing, reason: 'Esc 应关闭弹窗');
+    final saved = KvEntry.listFromJson(
+        state.environments.firstWhere((e) => e.id == aId).vars);
+    expect(saved.firstWhere((e) => e.key == 'host').value, 'esc-host',
+        reason: 'Esc 关闭不得丢变量草稿');
 
     await shutdown(state);
   });

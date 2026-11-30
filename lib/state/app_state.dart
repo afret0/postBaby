@@ -146,9 +146,9 @@ class AppState extends ChangeNotifier {
         requestDirty = false;
       } else if (openRequest != null &&
           current.first.updateAt != openRequest!.updateAt) {
-        if (requestDirty) {
+        if (_hasPendingRequestEdit) {
           developer.log(
-              'skip, 打开中的请求有未保存修改, 不被远端版本覆盖, requestId: $requestId');
+              'skip, 打开中的请求有未落盘修改, 不被远端版本覆盖, requestId: $requestId, requestDirty: $requestDirty, saveTimerActive: ${_saveTimer?.isActive ?? false}');
         } else {
           openRequest = current.first;
           developer.log(
@@ -208,12 +208,12 @@ class AppState extends ChangeNotifier {
           requests.firstWhere((r) => r.id == rememberedRequest).collectionId;
       requestId = rememberedRequest;
       final index = requests.indexWhere((r) => r.id == rememberedRequest);
-      if (requestDirty &&
+      if (_hasPendingRequestEdit &&
           openRequest != null &&
           openRequest!.id == rememberedRequest) {
         requests[index] = openRequest!;
         developer.log(
-            'skip, 重载工作空间保留未保存修改, requestId: $rememberedRequest');
+            'skip, 重载工作空间保留未落盘修改, requestId: $rememberedRequest, requestDirty: $requestDirty, saveTimerActive: ${_saveTimer?.isActive ?? false}');
       } else {
         openRequest = requests[index];
         requestDirty = false;
@@ -296,6 +296,9 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     unawaited(sync.requestSync('requestSaved'));
   }
+
+  bool get _hasPendingRequestEdit =>
+      requestDirty || (_saveTimer?.isActive ?? false);
 
   Future<void> flushPendingSave() async {
     if ((_saveTimer?.isActive ?? false) || requestDirty) {

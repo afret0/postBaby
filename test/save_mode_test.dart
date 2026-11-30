@@ -112,6 +112,24 @@ void main() {
       expect(state.requestDirty, isTrue);
     });
 
+    test('自动保存防抖期间同步刷新不覆盖内存编辑, 防抖到期落库新值', () async {
+      final id = state.requestId!;
+      state.updateOpenRequest(
+          state.openRequest!.copyWith(url: 'https://pending-sync.test'));
+      expect(state.requestDirty, isFalse);
+      now += 1000;
+      await db.saveRequest(state.openRequest!
+          .copyWith(url: 'https://remote.test', updateAt: now));
+      await state.refreshAfterSync();
+      expect(state.openRequest!.url, 'https://pending-sync.test',
+          reason: '防抖中的编辑视同未保存修改, 不得被 db 旧行/远端覆盖');
+      expect(state.requests.firstWhere((r) => r.id == id).url,
+          'https://pending-sync.test');
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect((await reqRow(id)).url, 'https://pending-sync.test',
+          reason: '防抖定时器必须落库内存新值而不是被覆盖后的旧值');
+    });
+
     test('有未保存修改时同步刷新不覆盖本地编辑', () async {
       await state.setAutoSave(false);
       final dirty =

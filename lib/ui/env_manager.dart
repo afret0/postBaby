@@ -34,6 +34,8 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
   String _varQuery = '';
   final TextEditingController _nameController = TextEditingController();
   Timer? _nameSaveTimer;
+  bool _closing = false;
+  bool _popReady = false;
 
   @override
   void dispose() {
@@ -98,6 +100,22 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
     }
   }
 
+  Future<void> _close() async {
+    if (_closing) {
+      return;
+    }
+    _closing = true;
+    await _persist();
+    if (!mounted) {
+      return;
+    }
+    setState(() => _popReady = true);
+    await WidgetsBinding.instance.endOfFrame;
+    if (mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
   Future<void> _switchTo(String? envId, bool globals) async {
     await _persist();
     if (!mounted) {
@@ -116,7 +134,7 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
   Widget build(BuildContext context) {
     final tokens = pbOf(context);
     final env = _selectedEnv;
-    return Dialog(
+    final dialog = Dialog(
       backgroundColor: tokens.surface,
       insetPadding: const EdgeInsets.all(spaceXl),
       child: SizedBox(
@@ -265,6 +283,8 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
                                   message: '删除「${env.name}」及其所有变量？');
                               if (ok) {
                                 _draftVars = null;
+                                _draftName = null;
+                                _nameSaveTimer?.cancel();
                                 await state.deleteEnvironment(env.id);
                                 if (mounted) {
                                   setState(() {
@@ -283,12 +303,7 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
                         PbIconButton(
                           icon: Icons.close,
                           tooltip: '关闭',
-                          onPressed: () async {
-                            await _persist();
-                            if (context.mounted) {
-                              Navigator.of(context).pop();
-                            }
-                          },
+                          onPressed: _close,
                         ),
                       ],
                     ),
@@ -341,6 +356,15 @@ class _EnvManagerDialogState extends State<_EnvManagerDialog> {
           ],
         ),
       ),
+    );
+    return PopScope(
+      canPop: _popReady,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) {
+          unawaited(_close());
+        }
+      },
+      child: dialog,
     );
   }
 
