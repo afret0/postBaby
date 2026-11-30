@@ -180,18 +180,24 @@ class AppState extends ChangeNotifier {
     collapsedCollections = {
       for (final collection in collections)
         if (allSettings[
-                '${AppDb.collapsedCollectionKeyPrefix}${collection.id}'] ==
-            'true')
+                '${AppDb.collapsedCollectionKeyPrefix}${collection.id}'] !=
+            'false')
           collection.id,
     };
-    collapsedFolders = {
-      for (final collection in collections)
-        for (final entry in allSettings.entries)
-          if (entry.key.startsWith(
-                  '${AppDb.collapsedFolderKeyPrefix}${collection.id}/') &&
-              entry.value == 'true')
-            entry.key.substring(AppDb.collapsedFolderKeyPrefix.length),
-    };
+    final folders = <String>{};
+    for (final request in requests) {
+      final path = KvEntry.decodeFolderPath(request.folderPath);
+      for (var depth = 1; depth <= path.length; depth++) {
+        final key =
+            '${request.collectionId}/${path.sublist(0, depth).join('/')}';
+        if (allSettings['${AppDb.collapsedFolderKeyPrefix}$key'] != 'false') {
+          folders.add(key);
+        }
+      }
+    }
+    collapsedFolders = folders;
+    developer.log(
+        'done, 折叠状态已加载, 折叠集合: ${collapsedCollections.length}/${collections.length}, 折叠文件夹: ${collapsedFolders.length}');
     environments = await db.environmentsOf(id);
     globals = await db.globalVars();
     headerPresets = HeaderPresets.decode(
@@ -436,7 +442,9 @@ class AppState extends ChangeNotifier {
 
   Future<void> createWorkspace(String name) async {
     final id = await db.createWorkspace(name);
-    await db.createCollection(id, 'New Collection');
+    final colId = await db.createCollection(id, 'New Collection');
+    await db.setSetting(
+        '${AppDb.collapsedCollectionKeyPrefix}$colId', 'false');
     workspaces = await db.workspacesOrdered();
     await selectWorkspace(id);
     unawaited(sync.requestSync('workspaceCreated'));
@@ -466,6 +474,8 @@ class AppState extends ChangeNotifier {
       return;
     }
     final id = await db.createCollection(ws, name);
+    await db.setSetting(
+        '${AppDb.collapsedCollectionKeyPrefix}$id', 'false');
     collections = await db.collectionsOf(ws);
     collectionId = id;
     notifyListeners();
@@ -575,6 +585,11 @@ class AppState extends ChangeNotifier {
   Future<void> createRequest(String collectionId, {String name = 'New Request'}) async {
     await flushPendingSave();
     final id = await db.createRequest(collectionId, name: name);
+    if (collapsedCollections.remove(collectionId)) {
+      await db.setSetting(
+          '${AppDb.collapsedCollectionKeyPrefix}$collectionId', 'false');
+      developer.log('hit, 新建接口自动展开折叠集合, collectionId: $collectionId');
+    }
     final ws = workspaceId;
     if (ws != null) {
       requests = [

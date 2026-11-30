@@ -67,9 +67,17 @@ void main() {
     expect(paperFill(), findsNothing);
 
     final collection = state.collections.first;
-    await tester.tap(find.text(collection.name));
+    final row = find.byKey(ValueKey('c:${collection.id}'));
+    await tester.tap(
+        find.descendant(of: row, matching: find.byIcon(Icons.chevron_right)));
     await tester.pumpAndSettle();
-    expect(state.collapsedCollections.contains(collection.id), isTrue);
+    expect(state.collapsedCollections.contains(collection.id), isFalse,
+        reason: '缺省折叠，点一下展开');
+    await tester.tap(
+        find.descendant(of: row, matching: find.byIcon(Icons.expand_more)));
+    await tester.pumpAndSettle();
+    expect(state.collapsedCollections.contains(collection.id), isTrue,
+        reason: '再点一下折叠');
   });
 
   testWidgets('三档范围控制实色纸底包裹与空态卡片透出', (tester) async {
