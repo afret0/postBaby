@@ -2468,12 +2468,25 @@ class $PublishesTable extends Publishes
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _refreshHoursMeta = const VerificationMeta(
+    'refreshHours',
+  );
+  @override
+  late final GeneratedColumn<int> refreshHours = GeneratedColumn<int>(
+    'refresh_hours',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(defaultDocRefreshHours),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     collectionId,
     docId,
     password,
     updateAt,
+    refreshHours,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2520,6 +2533,15 @@ class $PublishesTable extends Publishes
     } else if (isInserting) {
       context.missing(_updateAtMeta);
     }
+    if (data.containsKey('refresh_hours')) {
+      context.handle(
+        _refreshHoursMeta,
+        refreshHours.isAcceptableOrUnknown(
+          data['refresh_hours']!,
+          _refreshHoursMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -2545,6 +2567,10 @@ class $PublishesTable extends Publishes
         DriftSqlType.int,
         data['${effectivePrefix}update_at'],
       )!,
+      refreshHours: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}refresh_hours'],
+      )!,
     );
   }
 
@@ -2559,11 +2585,13 @@ class Publishe extends DataClass implements Insertable<Publishe> {
   final String docId;
   final String password;
   final int updateAt;
+  final int refreshHours;
   const Publishe({
     required this.collectionId,
     required this.docId,
     required this.password,
     required this.updateAt,
+    required this.refreshHours,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2572,6 +2600,7 @@ class Publishe extends DataClass implements Insertable<Publishe> {
     map['doc_id'] = Variable<String>(docId);
     map['password'] = Variable<String>(password);
     map['update_at'] = Variable<int>(updateAt);
+    map['refresh_hours'] = Variable<int>(refreshHours);
     return map;
   }
 
@@ -2581,6 +2610,7 @@ class Publishe extends DataClass implements Insertable<Publishe> {
       docId: Value(docId),
       password: Value(password),
       updateAt: Value(updateAt),
+      refreshHours: Value(refreshHours),
     );
   }
 
@@ -2594,6 +2624,7 @@ class Publishe extends DataClass implements Insertable<Publishe> {
       docId: serializer.fromJson<String>(json['docId']),
       password: serializer.fromJson<String>(json['password']),
       updateAt: serializer.fromJson<int>(json['updateAt']),
+      refreshHours: serializer.fromJson<int>(json['refreshHours']),
     );
   }
   @override
@@ -2604,6 +2635,7 @@ class Publishe extends DataClass implements Insertable<Publishe> {
       'docId': serializer.toJson<String>(docId),
       'password': serializer.toJson<String>(password),
       'updateAt': serializer.toJson<int>(updateAt),
+      'refreshHours': serializer.toJson<int>(refreshHours),
     };
   }
 
@@ -2612,11 +2644,13 @@ class Publishe extends DataClass implements Insertable<Publishe> {
     String? docId,
     String? password,
     int? updateAt,
+    int? refreshHours,
   }) => Publishe(
     collectionId: collectionId ?? this.collectionId,
     docId: docId ?? this.docId,
     password: password ?? this.password,
     updateAt: updateAt ?? this.updateAt,
+    refreshHours: refreshHours ?? this.refreshHours,
   );
   Publishe copyWithCompanion(PublishesCompanion data) {
     return Publishe(
@@ -2626,6 +2660,9 @@ class Publishe extends DataClass implements Insertable<Publishe> {
       docId: data.docId.present ? data.docId.value : this.docId,
       password: data.password.present ? data.password.value : this.password,
       updateAt: data.updateAt.present ? data.updateAt.value : this.updateAt,
+      refreshHours: data.refreshHours.present
+          ? data.refreshHours.value
+          : this.refreshHours,
     );
   }
 
@@ -2635,13 +2672,15 @@ class Publishe extends DataClass implements Insertable<Publishe> {
           ..write('collectionId: $collectionId, ')
           ..write('docId: $docId, ')
           ..write('password: $password, ')
-          ..write('updateAt: $updateAt')
+          ..write('updateAt: $updateAt, ')
+          ..write('refreshHours: $refreshHours')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(collectionId, docId, password, updateAt);
+  int get hashCode =>
+      Object.hash(collectionId, docId, password, updateAt, refreshHours);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2649,7 +2688,8 @@ class Publishe extends DataClass implements Insertable<Publishe> {
           other.collectionId == this.collectionId &&
           other.docId == this.docId &&
           other.password == this.password &&
-          other.updateAt == this.updateAt);
+          other.updateAt == this.updateAt &&
+          other.refreshHours == this.refreshHours);
 }
 
 class PublishesCompanion extends UpdateCompanion<Publishe> {
@@ -2657,12 +2697,14 @@ class PublishesCompanion extends UpdateCompanion<Publishe> {
   final Value<String> docId;
   final Value<String> password;
   final Value<int> updateAt;
+  final Value<int> refreshHours;
   final Value<int> rowid;
   const PublishesCompanion({
     this.collectionId = const Value.absent(),
     this.docId = const Value.absent(),
     this.password = const Value.absent(),
     this.updateAt = const Value.absent(),
+    this.refreshHours = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   PublishesCompanion.insert({
@@ -2670,6 +2712,7 @@ class PublishesCompanion extends UpdateCompanion<Publishe> {
     required String docId,
     this.password = const Value.absent(),
     required int updateAt,
+    this.refreshHours = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : collectionId = Value(collectionId),
        docId = Value(docId),
@@ -2679,6 +2722,7 @@ class PublishesCompanion extends UpdateCompanion<Publishe> {
     Expression<String>? docId,
     Expression<String>? password,
     Expression<int>? updateAt,
+    Expression<int>? refreshHours,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2686,6 +2730,7 @@ class PublishesCompanion extends UpdateCompanion<Publishe> {
       if (docId != null) 'doc_id': docId,
       if (password != null) 'password': password,
       if (updateAt != null) 'update_at': updateAt,
+      if (refreshHours != null) 'refresh_hours': refreshHours,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2695,6 +2740,7 @@ class PublishesCompanion extends UpdateCompanion<Publishe> {
     Value<String>? docId,
     Value<String>? password,
     Value<int>? updateAt,
+    Value<int>? refreshHours,
     Value<int>? rowid,
   }) {
     return PublishesCompanion(
@@ -2702,6 +2748,7 @@ class PublishesCompanion extends UpdateCompanion<Publishe> {
       docId: docId ?? this.docId,
       password: password ?? this.password,
       updateAt: updateAt ?? this.updateAt,
+      refreshHours: refreshHours ?? this.refreshHours,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2721,6 +2768,9 @@ class PublishesCompanion extends UpdateCompanion<Publishe> {
     if (updateAt.present) {
       map['update_at'] = Variable<int>(updateAt.value);
     }
+    if (refreshHours.present) {
+      map['refresh_hours'] = Variable<int>(refreshHours.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2734,6 +2784,7 @@ class PublishesCompanion extends UpdateCompanion<Publishe> {
           ..write('docId: $docId, ')
           ..write('password: $password, ')
           ..write('updateAt: $updateAt, ')
+          ..write('refreshHours: $refreshHours, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -5591,6 +5642,7 @@ typedef $$PublishesTableCreateCompanionBuilder = PublishesCompanion Function({
   required String docId,
   Value<String> password,
   required int updateAt,
+  Value<int> refreshHours,
   Value<int> rowid,
 });
 typedef $$PublishesTableUpdateCompanionBuilder = PublishesCompanion Function({
@@ -5598,6 +5650,7 @@ typedef $$PublishesTableUpdateCompanionBuilder = PublishesCompanion Function({
   Value<String> docId,
   Value<String> password,
   Value<int> updateAt,
+  Value<int> refreshHours,
   Value<int> rowid,
 });
 
@@ -5627,6 +5680,11 @@ class $$PublishesTableFilterComposer
 
   ColumnFilters<int> get updateAt => $composableBuilder(
     column: $table.updateAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get refreshHours => $composableBuilder(
+    column: $table.refreshHours,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -5659,6 +5717,11 @@ class $$PublishesTableOrderingComposer
     column: $table.updateAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get refreshHours => $composableBuilder(
+    column: $table.refreshHours,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$PublishesTableAnnotationComposer
@@ -5683,6 +5746,11 @@ class $$PublishesTableAnnotationComposer
 
   GeneratedColumn<int> get updateAt =>
       $composableBuilder(column: $table.updateAt, builder: (column) => column);
+
+  GeneratedColumn<int> get refreshHours => $composableBuilder(
+    column: $table.refreshHours,
+    builder: (column) => column,
+  );
 }
 
 class $$PublishesTableTableManager
@@ -5717,12 +5785,14 @@ class $$PublishesTableTableManager
                 Value<String> docId = const Value.absent(),
                 Value<String> password = const Value.absent(),
                 Value<int> updateAt = const Value.absent(),
+                Value<int> refreshHours = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PublishesCompanion(
                 collectionId: collectionId,
                 docId: docId,
                 password: password,
                 updateAt: updateAt,
+                refreshHours: refreshHours,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5731,12 +5801,14 @@ class $$PublishesTableTableManager
                 required String docId,
                 Value<String> password = const Value.absent(),
                 required int updateAt,
+                Value<int> refreshHours = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => PublishesCompanion.insert(
                 collectionId: collectionId,
                 docId: docId,
                 password: password,
                 updateAt: updateAt,
+                refreshHours: refreshHours,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

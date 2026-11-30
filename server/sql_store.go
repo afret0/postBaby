@@ -83,11 +83,49 @@ func (s *sqlStore) migrate(ctx context.Context) error {
 			name %s NOT NULL,
 			password VARCHAR(255) NOT NULL,
 			collection %s NOT NULL,
-			update_at BIGINT NOT NULL
+			update_at BIGINT NOT NULL,
+			refresh_hours BIGINT NOT NULL DEFAULT 3
 		)`, s.textType(), s.blobType()),
 	}
 	for _, stmt := range stmts {
 		if _, err := s.db.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("migrate: %w", err)
+		}
+	}
+	hasRefresh := false
+	if s.driver == "mysql" {
+		var n int
+		if err := s.db.QueryRowContext(ctx,
+			"SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='docs' AND column_name='refresh_hours'").Scan(&n); err != nil {
+			return fmt.Errorf("migrate: %w", err)
+		}
+		hasRefresh = n > 0
+	} else {
+		rows, err := s.db.QueryContext(ctx, "PRAGMA table_info(docs)")
+		if err != nil {
+			return fmt.Errorf("migrate: %w", err)
+		}
+		for rows.Next() {
+			var cid int
+			var name, typ string
+			var notnull, pk int
+			var dflt sql.NullString
+			if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+				rows.Close()
+				return fmt.Errorf("migrate: %w", err)
+			}
+			if name == "refresh_hours" {
+				hasRefresh = true
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("migrate: %w", err)
+		}
+	}
+	if !hasRefresh {
+		if _, err := s.db.ExecContext(ctx,
+			"ALTER TABLE docs ADD COLUMN refresh_hours BIGINT NOT NULL DEFAULT 3"); err != nil {
 			return fmt.Errorf("migrate: %w", err)
 		}
 	}
@@ -289,28 +327,29 @@ func (s *sqlStore) listFiles(ctx context.Context, userID string) ([]syncFile, er
 }
 
 func (s *sqlStore) upsertDoc(ctx context.Context, d publishDoc) error {
-	stmt := fmt.Sprintf(`INSERT INTO docs (id,user_id,name,password,collection,update_at) VALUES (%s,%s,%s,%s,%s,%s)
-		ON CONFLICT(id) DO UPDATE SET name=excluded.name, password=excluded.password, collection=excluded.collection, update_at=excluded.update_at
+	stmt := fmt.Sprintf(`INSERT INTO docs (id,user_id,name,password,collection,update_at,refresh_hours) VALUES (%s,%s,%s,%s,%s,%s,%s)
+		ON CONFLICT(id) DO UPDATE SET name=excluded.name, password=excluded.password, collection=excluded.collection, update_at=excluded.update_at, refresh_hours=excluded.refresh_hours
 		WHERE docs.user_id=excluded.user_id`,
-		s.ph(1), s.ph(2), s.ph(3), s.ph(4), s.ph(5), s.ph(6))
+		s.ph(1), s.ph(2), s.ph(3), s.ph(4), s.ph(5), s.ph(6), s.ph(7))
 	if s.driver == "mysql" {
-		stmt = fmt.Sprintf(`INSERT INTO docs (id,user_id,name,password,collection,update_at) VALUES (%s,%s,%s,%s,%s,%s)
+		stmt = fmt.Sprintf(`INSERT INTO docs (id,user_id,name,password,collection,update_at,refresh_hours) VALUES (%s,%s,%s,%s,%s,%s,%s)
 			ON DUPLICATE KEY UPDATE
 			name=IF(user_id=VALUES(user_id), VALUES(name), name),
 			password=IF(user_id=VALUES(user_id), VALUES(password), password),
 			collection=IF(user_id=VALUES(user_id), VALUES(collection), collection),
-			update_at=IF(user_id=VALUES(user_id), VALUES(update_at), update_at)`,
-			s.ph(1), s.ph(2), s.ph(3), s.ph(4), s.ph(5), s.ph(6))
+			update_at=IF(user_id=VALUES(user_id), VALUES(update_at), update_at),
+			refresh_hours=IF(user_id=VALUES(user_id), VALUES(refresh_hours), refresh_hours)`,
+			s.ph(1), s.ph(2), s.ph(3), s.ph(4), s.ph(5), s.ph(6), s.ph(7))
 	}
-	_, err := s.db.ExecContext(ctx, stmt, d.ID, d.UserID, d.Name, d.Password, d.Collection, d.UpdateAt)
+	_, err := s.db.ExecContext(ctx, stmt, d.ID, d.UserID, d.Name, d.Password, d.Collection, d.UpdateAt, d.RefreshHours)
 	return err
 }
 
 func (s *sqlStore) getDoc(ctx context.Context, id string) (*publishDoc, error) {
 	var d publishDoc
 	err := s.db.QueryRowContext(ctx,
-		"SELECT id,user_id,name,password,collection,update_at FROM docs WHERE id="+s.ph(1), id).
-		Scan(&d.ID, &d.UserID, &d.Name, &d.Password, &d.Collection, &d.UpdateAt)
+		"SELECT id,user_id,name,password,collection,update_at,refresh_hours FROM docs WHERE id="+s.ph(1), id).
+		Scan(&d.ID, &d.UserID, &d.Name, &d.Password, &d.Collection, &d.UpdateAt, &d.RefreshHours)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errNotFound
 	}
@@ -328,7 +367,7 @@ func (s *sqlStore) deleteDoc(ctx context.Context, userID, id string) error {
 
 func (s *sqlStore) listDocs(ctx context.Context, userID string) ([]publishDoc, error) {
 	rows, err := s.db.QueryContext(ctx,
-		"SELECT id,user_id,name,password,collection,update_at FROM docs WHERE user_id="+s.ph(1)+" ORDER BY update_at DESC", userID)
+		"SELECT id,user_id,name,password,collection,update_at,refresh_hours FROM docs WHERE user_id="+s.ph(1)+" ORDER BY update_at DESC", userID)
 	if err != nil {
 		return nil, err
 	}
@@ -336,7 +375,7 @@ func (s *sqlStore) listDocs(ctx context.Context, userID string) ([]publishDoc, e
 	var out []publishDoc
 	for rows.Next() {
 		var d publishDoc
-		if err := rows.Scan(&d.ID, &d.UserID, &d.Name, &d.Password, &d.Collection, &d.UpdateAt); err != nil {
+		if err := rows.Scan(&d.ID, &d.UserID, &d.Name, &d.Password, &d.Collection, &d.UpdateAt, &d.RefreshHours); err != nil {
 			return nil, err
 		}
 		out = append(out, d)
@@ -380,10 +419,10 @@ func (s *sqlStore) exportAll(ctx context.Context) (map[string][]json.RawMessage,
 		return nil, err
 	}
 	out["sync_files"] = files
-	docs, err := s.queryRaw(ctx, "SELECT id,user_id,name,password,collection,update_at FROM docs",
+	docs, err := s.queryRaw(ctx, "SELECT id,user_id,name,password,collection,update_at,refresh_hours FROM docs",
 		func(rows *sql.Rows) (any, error) {
 			var d publishDoc
-			err := rows.Scan(&d.ID, &d.UserID, &d.Name, &d.Password, &d.Collection, &d.UpdateAt)
+			err := rows.Scan(&d.ID, &d.UserID, &d.Name, &d.Password, &d.Collection, &d.UpdateAt, &d.RefreshHours)
 			return d, err
 		})
 	if err != nil {
@@ -451,6 +490,7 @@ func (s *sqlStore) importAll(ctx context.Context, data map[string][]json.RawMess
 		if err := json.Unmarshal(raw, &d); err != nil {
 			return err
 		}
+		d.RefreshHours = normalizeRefreshHours(d.RefreshHours)
 		if err := s.upsertDoc(ctx, d); err != nil {
 			return err
 		}

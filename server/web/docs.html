@@ -474,7 +474,7 @@ function renderNav(items) {
   return walk(items);
 }
 
-const state = { entries: [], inputs: new Map(), copyStore: {}, lang: 'curl', snipOpen: new Set() };
+const state = { entries: [], inputs: new Map(), copyStore: {}, lang: 'curl', snipOpen: new Set(), password: null, refreshHours: 3, refreshTimer: 0 };
 const SIZE_KEY = { sidebar: 'pbDocsSidebarW', snip: 'pbDocsSnipW' };
 const SIZE_VAR = { sidebar: '--sidebar-w', snip: '--snip-w' };
 const SIZE_RANGE = { sidebar: [200, 480], snip: [240, 560] };
@@ -654,6 +654,9 @@ function renderBody(langOptions) {
 }
 
 function render(view) {
+  const prevSearch = document.getElementById('nav-search');
+  const keepQuery = prevSearch ? prevSearch.value : '';
+  const keepScroll = window.scrollY;
   const col = view.collection || {};
   const info = col.info || {};
   const items = col.item || [];
@@ -690,6 +693,14 @@ function render(view) {
   refreshSnippets();
   bindInteractions();
   bindResizeHandles();
+  if (keepQuery) {
+    const search = document.getElementById('nav-search');
+    search.value = keepQuery;
+    search.dispatchEvent(new Event('input'));
+  }
+  window.scrollTo(0, keepScroll);
+  state.refreshHours = view.refreshHours === undefined ? 3 : view.refreshHours;
+  armRefresh();
 }
 
 function gate(message, name) {
@@ -707,11 +718,48 @@ function gate(message, name) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password: pw.value }),
     });
-    if (res.ok) { render(await res.json()); return; }
+    if (res.ok) { state.password = pw.value; render(await res.json()); return; }
     document.getElementById('err').textContent = res.status === 401 ? '密码错误' : '加载失败: ' + res.status;
   };
   document.getElementById('go').onclick = submit;
   pw.onkeydown = e => { if (e.key === 'Enter') submit(); };
+}
+
+function armRefresh() {
+  clearTimeout(state.refreshTimer);
+  const hours = Number(state.refreshHours);
+  if (!Number.isFinite(hours) || hours <= 0) return;
+  state.refreshTimer = setTimeout(refreshView, hours * 3600 * 1000);
+}
+
+async function refreshView() {
+  try {
+    let res;
+    if (state.password !== null) {
+      res = await fetch(`/api/docs/${docId}/unlock`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: state.password }),
+      });
+    } else {
+      res = await fetch(`/api/docs/${docId}/view`);
+    }
+    if (res.ok) {
+      const view = await res.json();
+      if (view.locked) {
+        state.password = null;
+        gate('密码已变更，请重新输入', view.name);
+        return;
+      }
+      render(view);
+      return;
+    }
+    if (res.status === 404) {
+      clearTimeout(state.refreshTimer);
+      root.innerHTML = '<div class="gate-wrap"><div class="empty">文档不存在或已删除</div></div>';
+      return;
+    }
+  } catch (_) {}
+  armRefresh();
 }
 
 (async () => {

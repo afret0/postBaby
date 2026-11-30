@@ -25,10 +25,11 @@ class DocsAutoSync {
   String? _pendingReason;
   bool _disposed = false;
 
-  static String fingerprintOf(
-          String collectionJson, String name, String password) =>
+  static String fingerprintOf(String collectionJson, String name,
+          String password, int refreshHours) =>
       sha256
-          .convert(utf8.encode('$collectionJson\n$name\n$password'))
+          .convert(
+              utf8.encode('$collectionJson\n$name\n$password\n$refreshHours'))
           .toString();
 
   static String settingsKey(String collectionId) =>
@@ -119,8 +120,8 @@ class DocsAutoSync {
         final requests = await db.requestsOf(collection.id);
         final collectionJson = const JsonEncoder.withIndent('  ')
             .convert(PostmanCodec.exportCollection(collection, requests));
-        final fingerprint =
-            fingerprintOf(collectionJson, collection.name, publish.password);
+        final fingerprint = fingerprintOf(collectionJson, collection.name,
+            publish.password, publish.refreshHours);
         final stored = await db.setting(settingsKey(collection.id));
         if (stored == fingerprint) {
           unchanged++;
@@ -132,6 +133,7 @@ class DocsAutoSync {
             docId: publish.docId,
             name: collection.name,
             password: publish.password,
+            refreshHours: publish.refreshHours,
             collectionJson: collectionJson,
           );
         } on DocsHttpException catch (e) {
@@ -150,6 +152,7 @@ class DocsAutoSync {
           collectionId: collection.id,
           docId: publish.docId,
           password: publish.password,
+          refreshHours: publish.refreshHours,
         );
         updated++;
         developer.log(

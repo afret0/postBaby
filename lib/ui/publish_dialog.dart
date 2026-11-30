@@ -40,7 +40,9 @@ class _PublishDialogState extends State<_PublishDialog> {
   final _accountPassword = TextEditingController();
 
   Publishe? _existing;
+  int _refreshHours = defaultDocRefreshHours;
   bool _needLogin = false;
+  bool _passwordVisible = false;
   bool _busy = false;
   String? _error;
   String? _publishedUrl;
@@ -65,6 +67,7 @@ class _PublishDialogState extends State<_PublishDialog> {
     setState(() {
       _serverUrl.text = docsUrl.isNotEmpty ? docsUrl : syncUrl;
       _existing = existing;
+      _refreshHours = existing?.refreshHours ?? defaultDocRefreshHours;
       _docPassword.text = existing?.password ?? '';
       _needLogin = token.isEmpty;
       _publishedUrl = existing == null || _serverUrl.text.isEmpty
@@ -126,6 +129,7 @@ class _PublishDialogState extends State<_PublishDialog> {
           docId: _existing?.docId,
           name: name,
           password: _docPassword.text,
+          refreshHours: _refreshHours,
           collectionJson: collectionJson,
         );
       } on DocsHttpException catch (e) {
@@ -141,6 +145,7 @@ class _PublishDialogState extends State<_PublishDialog> {
           docId: _existing?.docId,
           name: name,
           password: _docPassword.text,
+          refreshHours: _refreshHours,
           collectionJson: collectionJson,
         );
       }
@@ -150,10 +155,12 @@ class _PublishDialogState extends State<_PublishDialog> {
         collectionId: widget.collection.id,
         docId: doc.docId,
         password: _docPassword.text,
+        refreshHours: _refreshHours,
       );
       await state.db.setSetting(
         DocsAutoSync.settingsKey(widget.collection.id),
-        DocsAutoSync.fingerprintOf(collectionJson, name, _docPassword.text),
+        DocsAutoSync.fingerprintOf(
+            collectionJson, name, _docPassword.text, _refreshHours),
       );
       final existing = await state.db.publishFor(widget.collection.id);
       if (!mounted) {
@@ -272,7 +279,20 @@ class _PublishDialogState extends State<_PublishDialog> {
             children: [
               _field('服务端地址', _serverUrl, hint: 'http://localhost:8090'),
               _field('文档名称', _docName),
-              _field('访问密码（留空公开）', _docPassword, obscure: true),
+              _field('访问密码（留空公开）', _docPassword,
+                  obscure: !_passwordVisible,
+                  suffix: Semantics(
+                    label: _passwordVisible ? '隐藏密码' : '显示密码',
+                    child: PbIconButton(
+                      icon: _passwordVisible
+                          ? Icons.visibility_off
+                          : Icons.visibility,
+                      size: 15,
+                      onPressed: () => setState(
+                          () => _passwordVisible = !_passwordVisible),
+                    ),
+                  )),
+              _refreshField(),
               if (_needLogin) ...[
                 const SectionLabel('服务端账号'),
                 _field('用户名', _username),
@@ -306,7 +326,7 @@ class _PublishDialogState extends State<_PublishDialog> {
                 Padding(
                   padding: const EdgeInsets.only(top: spaceXs),
                   child: Text(
-                    '集合内容变化后会自动同步更新该文档',
+                    '集合内容变化后会自动同步更新该文档；已打开的文档页按所选间隔自动刷新',
                     style:
                         TextStyle(fontSize: 11, color: tokens.inkFaint),
                   ),
@@ -353,8 +373,64 @@ class _PublishDialogState extends State<_PublishDialog> {
     );
   }
 
+  Widget _refreshField() {
+    final tokens = pbOf(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: spaceSm),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: '文档页自动刷新',
+          labelStyle: TextStyle(fontSize: 12, color: tokens.inkMuted),
+          isDense: true,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(radiusSm),
+            borderSide: BorderSide(color: tokens.hairline),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(radiusSm),
+            borderSide: BorderSide(color: tokens.hairline),
+          ),
+        ),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<int>(
+            value: _refreshHours,
+            isDense: true,
+            isExpanded: true,
+            focusColor: Colors.transparent,
+            style: TextStyle(fontSize: 12.5, color: tokens.ink),
+            items: [
+              for (final choice in docRefreshChoices)
+                DropdownMenuItem(
+                  value: choice.hours,
+                  child: Text(choice.label,
+                      style: TextStyle(fontSize: 12.5, color: tokens.ink)),
+                ),
+            ],
+            onChanged: _busy
+                ? null
+                : (value) {
+                    if (value == null) {
+                      return;
+                    }
+                    setState(() => _refreshHours = value);
+                    final existing = _existing;
+                    if (existing != null) {
+                      state.db.upsertPublish(
+                        collectionId: widget.collection.id,
+                        docId: existing.docId,
+                        password: existing.password,
+                        refreshHours: value,
+                      );
+                    }
+                  },
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _field(String label, TextEditingController controller,
-      {String hint = '', bool obscure = false}) {
+      {String hint = '', bool obscure = false, Widget? suffix}) {
     final tokens = pbOf(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: spaceSm),
@@ -367,6 +443,10 @@ class _PublishDialogState extends State<_PublishDialog> {
           hintText: hint,
           labelStyle: TextStyle(fontSize: 12, color: tokens.inkMuted),
           isDense: true,
+          suffixIcon: suffix,
+          suffixIconConstraints: suffix == null
+              ? null
+              : const BoxConstraints(minWidth: 32, minHeight: 32),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(radiusSm),
             borderSide: BorderSide(color: tokens.hairline),

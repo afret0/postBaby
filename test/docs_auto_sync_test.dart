@@ -50,6 +50,7 @@ void main() {
         jsonDecode(calls.first.body) as Map<String, dynamic>;
     expect(payload['id'], 'doc1');
     expect(payload['name'], 'C');
+    expect(payload['refreshHours'], defaultDocRefreshHours);
     expect((payload['collection'] as Map)['item'], isNotEmpty);
     expect(calls.first.headers['Authorization'], 'Bearer tok');
 
@@ -120,8 +121,10 @@ void main() {
     final requests = await db.requestsOf(collectionId);
     final json = const JsonEncoder.withIndent('  ')
         .convert(PostmanCodec.exportCollection(collection, requests));
-    await db.setSetting(DocsAutoSync.settingsKey(collectionId),
-        DocsAutoSync.fingerprintOf(json, collection.name, ''));
+    await db.setSetting(
+        DocsAutoSync.settingsKey(collectionId),
+        DocsAutoSync.fingerprintOf(
+            json, collection.name, '', defaultDocRefreshHours));
     final auto = DocsAutoSync(db, httpClient: buildClient());
     await auto.runNow('t1');
     expect(calls, isEmpty);
@@ -165,5 +168,33 @@ void main() {
     await db.deleteCollection(collectionId);
     expect(
         await db.setting(DocsAutoSync.settingsKey(collectionId)), '');
+  });
+
+  test('刷新档位变化触发重发布并携带档位', () async {
+    await publishRow();
+    final auto = DocsAutoSync(db, httpClient: buildClient());
+    await auto.runNow('t1');
+    expect(calls.length, 1);
+    await db.upsertPublish(
+        collectionId: collectionId,
+        docId: 'doc1',
+        password: '',
+        refreshHours: 6);
+    await auto.runNow('t2');
+    expect(calls.length, 2);
+    expect((jsonDecode(calls.last.body) as Map)['refreshHours'], 6);
+    expect((await db.publishFor(collectionId))!.refreshHours, 6);
+    auto.dispose();
+  });
+
+  test('关闭档位 0 原样携带不被吞', () async {
+    await db.upsertPublish(
+        collectionId: collectionId, docId: 'doc1', password: '',
+        refreshHours: 0);
+    final auto = DocsAutoSync(db, httpClient: buildClient());
+    await auto.runNow('t1');
+    expect(calls.length, 1);
+    expect((jsonDecode(calls.first.body) as Map)['refreshHours'], 0);
+    auto.dispose();
   });
 }

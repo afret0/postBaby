@@ -95,12 +95,13 @@ type syncFile struct {
 }
 
 type publishDoc struct {
-	ID         string `json:"id" bson:"id"`
-	UserID     string `json:"userId" bson:"userId"`
-	Name       string `json:"name" bson:"name"`
-	Password   string `json:"password" bson:"password"`
-	Collection []byte `json:"collection" bson:"collection"`
-	UpdateAt   int64  `json:"updateAt" bson:"updateAt"`
+	ID           string `json:"id" bson:"id"`
+	UserID       string `json:"userId" bson:"userId"`
+	Name         string `json:"name" bson:"name"`
+	Password     string `json:"password" bson:"password"`
+	Collection   []byte `json:"collection" bson:"collection"`
+	UpdateAt     int64  `json:"updateAt" bson:"updateAt"`
+	RefreshHours int    `json:"refreshHours" bson:"refreshHours"`
 }
 
 type session struct {

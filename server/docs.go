@@ -33,12 +33,33 @@ func (s *apiServer) handleListDocs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"docs": out, "count": len(out)})
 }
 
+var docRefreshChoices = []int{0, 1, 3, 6, 12, 24}
+
+const defaultDocRefreshHours = 3
+
+func normalizeRefreshHours(h int) int {
+	for _, c := range docRefreshChoices {
+		if h == c {
+			return h
+		}
+	}
+	return defaultDocRefreshHours
+}
+
+func storedRefreshHours(h int) int {
+	if h == 0 {
+		return defaultDocRefreshHours
+	}
+	return h
+}
+
 func (s *apiServer) handlePublishDoc(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		ID         string          `json:"id"`
-		Name       string          `json:"name"`
-		Password   string          `json:"password"`
-		Collection json.RawMessage `json:"collection"`
+		ID           string          `json:"id"`
+		Name         string          `json:"name"`
+		Password     string          `json:"password"`
+		Collection   json.RawMessage `json:"collection"`
+		RefreshHours *int            `json:"refreshHours"`
 	}
 	if err := readJSON(r, &body, int64(s.cfg.MaxBodyMB)<<20); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid json body")
@@ -47,6 +68,21 @@ func (s *apiServer) handlePublishDoc(w http.ResponseWriter, r *http.Request) {
 	if body.Name == "" || len(body.Collection) == 0 {
 		writeErr(w, http.StatusBadRequest, "name and collection required")
 		return
+	}
+	refreshHours := defaultDocRefreshHours
+	if body.RefreshHours != nil {
+		refreshHours = *body.RefreshHours
+		valid := false
+		for _, c := range docRefreshChoices {
+			if refreshHours == c {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			writeErr(w, http.StatusBadRequest, "refreshHours must be one of 0,1,3,6,12,24")
+			return
+		}
 	}
 	var probe struct {
 		Info map[string]any `json:"info"`
@@ -72,13 +108,14 @@ func (s *apiServer) handlePublishDoc(w http.ResponseWriter, r *http.Request) {
 	d := publishDoc{
 		ID: id, UserID: s.currentUser(r).ID, Name: body.Name,
 		Password: passwordHash, Collection: body.Collection, UpdateAt: nowMs(),
+		RefreshHours: refreshHours,
 	}
 	if err := s.st.upsertDoc(ctx, d); err != nil {
 		slog.Error("fail, 文档发布失败", "id", id, "err", err)
 		writeErr(w, http.StatusInternalServerError, "publish failed")
 		return
 	}
-	slog.Info("done, 文档已发布", "id", id, "name", body.Name, "hasPassword", passwordHash != "")
+	slog.Info("done, 文档已发布", "id", id, "name", body.Name, "hasPassword", passwordHash != "", "refreshHours", refreshHours)
 	writeJSON(w, http.StatusOK, map[string]any{"id": id, "url": "/docs/" + id})
 }
 
@@ -122,12 +159,14 @@ func (s *apiServer) handleDocView(w http.ResponseWriter, r *http.Request) {
 	if d.Password != "" {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"id": d.ID, "name": d.Name, "updateAt": d.UpdateAt, "locked": true,
+			"refreshHours": d.RefreshHours,
 		})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": d.ID, "name": d.Name, "updateAt": d.UpdateAt, "locked": false,
-		"collection": json.RawMessage(d.Collection),
+		"refreshHours": d.RefreshHours,
+		"collection":   json.RawMessage(d.Collection),
 	})
 }
 
@@ -156,6 +195,7 @@ func (s *apiServer) handleDocUnlock(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id": d.ID, "name": d.Name, "updateAt": d.UpdateAt, "locked": false,
-		"collection": json.RawMessage(d.Collection),
+		"refreshHours": d.RefreshHours,
+		"collection":   json.RawMessage(d.Collection),
 	})
 }

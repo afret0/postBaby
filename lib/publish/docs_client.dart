@@ -36,11 +36,13 @@ class DocsClient {
     String? docId,
     required String name,
     String password = '',
+    int refreshHours = defaultDocRefreshHours,
     required String collectionJson,
   }) async {
     final payload = <String, dynamic>{
       'name': name,
       'password': password,
+      'refreshHours': refreshHours,
       'collection': jsonDecode(collectionJson),
       if (docId != null && docId.isNotEmpty) 'id': docId,
     };

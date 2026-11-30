@@ -225,6 +225,7 @@ func (s *mongoStore) getDoc(ctx context.Context, id string) (*publishDoc, error)
 	if err != nil {
 		return nil, err
 	}
+	d.RefreshHours = storedRefreshHours(d.RefreshHours)
 	return &d, nil
 }
 
@@ -242,6 +243,9 @@ func (s *mongoStore) listDocs(ctx context.Context, userID string) ([]publishDoc,
 	var out []publishDoc
 	if err := cursor.All(ctx, &out); err != nil {
 		return nil, err
+	}
+	for i := range out {
+		out[i].RefreshHours = storedRefreshHours(out[i].RefreshHours)
 	}
 	return out, nil
 }
@@ -319,6 +323,7 @@ func (s *mongoStore) importAll(ctx context.Context, data map[string][]json.RawMe
 		if err := json.Unmarshal(raw, &d); err != nil {
 			return err
 		}
+		d.RefreshHours = normalizeRefreshHours(d.RefreshHours)
 		if err := s.upsertDoc(ctx, d); err != nil {
 			return err
 		}

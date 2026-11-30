@@ -25,12 +25,50 @@ class DocsPreview {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password: pw.value }),
     });
-    if (res.ok) { render(await res.json()); return; }
+    if (res.ok) { state.password = pw.value; render(await res.json()); return; }
     document.getElementById('err').textContent = res.status === 401 ? '密码错误' : '加载失败: ' + res.status;
   };
   document.getElementById('go').onclick = submit;
   pw.onkeydown = e => { if (e.key === 'Enter') submit(); };
 }''';
+  static const _refreshFns = r'''function armRefresh() {
+  clearTimeout(state.refreshTimer);
+  const hours = Number(state.refreshHours);
+  if (!Number.isFinite(hours) || hours <= 0) return;
+  state.refreshTimer = setTimeout(refreshView, hours * 3600 * 1000);
+}
+
+async function refreshView() {
+  try {
+    let res;
+    if (state.password !== null) {
+      res = await fetch(`/api/docs/${docId}/unlock`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: state.password }),
+      });
+    } else {
+      res = await fetch(`/api/docs/${docId}/view`);
+    }
+    if (res.ok) {
+      const view = await res.json();
+      if (view.locked) {
+        state.password = null;
+        gate('密码已变更，请重新输入', view.name);
+        return;
+      }
+      render(view);
+      return;
+    }
+    if (res.status === 404) {
+      clearTimeout(state.refreshTimer);
+      root.innerHTML = '<div class="gate-wrap"><div class="empty">文档不存在或已删除</div></div>';
+      return;
+    }
+  } catch (_) {}
+  armRefresh();
+}
+
+''';
   static const _bootstrap = r'''(async () => {
   restoreSizes();
   const res = await fetch(`/api/docs/${docId}/view`);
@@ -53,6 +91,7 @@ class DocsPreview {
       _docIdLine,
       _logoRef,
       _gate,
+      _refreshFns,
       _bootstrap,
     ]) {
       if (!template.contains(anchor)) {
@@ -65,6 +104,7 @@ class DocsPreview {
     var html =
         template.replaceAll(_snippetsTag, '<script>\n$safeJs\n</script>');
     html = html.replaceAll('$_gate\n\n', '');
+    html = html.replaceAll(_refreshFns, '');
     html = html.replaceAll('$_docIdLine\n', '');
     html = html.replaceAll(_bootstrap, 'restoreSizes();\nrender(__PB_VIEW__);');
     html = html.replaceAll(_logoRef, 'src="$logoDataUri"');
@@ -100,6 +140,7 @@ class DocsPreview {
       view: {
         'name': name,
         'updateAt': nowMs ?? DateTime.now().millisecondsSinceEpoch,
+        'refreshHours': 0,
         'collection': jsonDecode(collectionJson),
       },
     );
