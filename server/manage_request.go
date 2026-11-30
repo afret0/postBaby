@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -27,20 +29,21 @@ func normalizeKV(items []kvItem) []kvItem {
 
 func (s *apiServer) handleManageRequest(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		ID             string        `json:"id"`
-		CollectionID   string        `json:"collectionId"`
-		CollectionName string        `json:"collectionName"`
-		WorkspaceID    string        `json:"workspaceId"`
-		WorkspaceName  string        `json:"workspaceName"`
-		Name           string        `json:"name"`
-		Method         string        `json:"method"`
-		URL            string        `json:"url"`
-		Headers        []kvItem      `json:"headers"`
-		Params         []kvItem      `json:"params"`
-		BodyMode       string        `json:"bodyMode"`
-		Body           string        `json:"body"`
-		Description    string        `json:"description"`
-		Examples       []exampleItem `json:"examples"`
+		ID             string          `json:"id"`
+		CollectionID   string          `json:"collectionId"`
+		CollectionName string          `json:"collectionName"`
+		WorkspaceID    string          `json:"workspaceId"`
+		WorkspaceName  string          `json:"workspaceName"`
+		Name           string          `json:"name"`
+		Method         string          `json:"method"`
+		URL            string          `json:"url"`
+		FolderPath     json.RawMessage `json:"folderPath"`
+		Headers        []kvItem        `json:"headers"`
+		Params         []kvItem        `json:"params"`
+		BodyMode       string          `json:"bodyMode"`
+		Body           string          `json:"body"`
+		Description    string          `json:"description"`
+		Examples       []exampleItem   `json:"examples"`
 	}
 	if err := readJSON(r, &body, int64(s.cfg.MaxBodyMB)<<20); err != nil || body.Name == "" {
 		writeErr(w, http.StatusBadRequest, "name required")
@@ -98,18 +101,20 @@ func (s *apiServer) handleManageRequest(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, "collectionId or collectionName required")
 		return
 	}
+	folderPath, err := parseFolderPath(body.FolderPath)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	now := nowMs()
 	id := body.ID
 	if id == "" {
 		for _, req := range m.Requests {
-			if req.CollectionID == collectionID && req.Name == body.Name {
+			if req.CollectionID == collectionID && req.Name == body.Name && canonicalFolderPath(req.FolderPath) == folderPath {
 				id = req.ID
 				break
 			}
 		}
-	}
-	if id == "" {
-		id = newID()
 	}
 	method := strings.ToUpper(strings.TrimSpace(body.Method))
 	if method == "" {
@@ -130,28 +135,13 @@ func (s *apiServer) handleManageRequest(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, "at most 20 examples per request")
 		return
 	}
-	found := false
+	var existing *mRequest
 	for i := range m.Requests {
 		if m.Requests[i].ID == id {
-			m.Requests[i].CollectionID = collectionID
-			m.Requests[i].Name = body.Name
-			m.Requests[i].Method = method
-			m.Requests[i].URL = body.URL
-			m.Requests[i].UpdateAt = now
-			m.Requests[i].DeviceID = "server"
-			m.Requests[i].DeviceName = "manage-api"
-			found = true
+			existing = &m.Requests[i]
 			break
 		}
 	}
-	if !found {
-		m.Requests = append(m.Requests, mRequest{
-			ID: id, CollectionID: collectionID, Name: body.Name,
-			Method: method, URL: body.URL, CreateAt: now, UpdateAt: now,
-			DeviceID: "server", DeviceName: "manage-api",
-		})
-	}
-	m.dropTombstone(id)
 	payload := requestPayload{
 		Headers:     normalizeKV(body.Headers),
 		Params:      normalizeKV(body.Params),
@@ -165,6 +155,35 @@ func (s *apiServer) handleManageRequest(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, "encode payload failed")
 		return
 	}
+	if existing != nil && existing.CollectionID == collectionID && existing.Name == body.Name &&
+		existing.Method == method && existing.URL == body.URL && canonicalFolderPath(existing.FolderPath) == folderPath {
+		if f, err := s.st.getFile(r.Context(), s.currentUser(r).ID, "requests/"+id+".json"); err == nil && samePayloadJSON(f.Content, payloadRaw) {
+			slog.Info("skip, manage API 内容未变化不写入", "id", id, "name", body.Name)
+			writeJSON(w, http.StatusOK, map[string]any{"id": id, "collectionId": collectionID, "created": false, "unchanged": true})
+			return
+		}
+	}
+	created := existing == nil
+	if existing != nil {
+		existing.CollectionID = collectionID
+		existing.Name = body.Name
+		existing.Method = method
+		existing.URL = body.URL
+		existing.FolderPath = folderPath
+		existing.UpdateAt = now
+		existing.DeviceID = "server"
+		existing.DeviceName = "manage-api"
+	} else {
+		if id == "" {
+			id = newID()
+		}
+		m.Requests = append(m.Requests, mRequest{
+			ID: id, CollectionID: collectionID, Name: body.Name,
+			Method: method, URL: body.URL, FolderPath: folderPath, CreateAt: now, UpdateAt: now,
+			DeviceID: "server", DeviceName: "manage-api",
+		})
+	}
+	m.dropTombstone(id)
 	if err := s.st.putFile(r.Context(), syncFile{
 		UserID: s.currentUser(r).ID, Path: "requests/" + id + ".json",
 		Content: payloadRaw, Etag: etagOf(payloadRaw), UpdateAt: now,
@@ -178,8 +197,70 @@ func (s *apiServer) handleManageRequest(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, "save failed")
 		return
 	}
-	slog.Info("done, 管理接口写入请求", "id", id, "name", body.Name, "method", method, "created", !found, "examples", len(payload.Examples))
-	writeJSON(w, http.StatusOK, map[string]any{"id": id, "collectionId": collectionID, "created": !found})
+	slog.Info("done, 管理接口写入请求", "id", id, "name", body.Name, "method", method, "created", created, "examples", len(payload.Examples))
+	writeJSON(w, http.StatusOK, map[string]any{"id": id, "collectionId": collectionID, "created": created})
+}
+
+func parseFolderPath(raw json.RawMessage) (string, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return "", nil
+	}
+	var items []any
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return "", errors.New("folderPath must be a list")
+	}
+	segments := make([]string, 0, len(items))
+	for _, item := range items {
+		segment, ok := item.(string)
+		if !ok || segment == "" {
+			return "", errors.New("folderPath segments must be non-empty strings")
+		}
+		segments = append(segments, segment)
+	}
+	if len(segments) == 0 {
+		return "", nil
+	}
+	out, err := json.Marshal(segments)
+	if err != nil {
+		return "", errors.New("folderPath must be a list")
+	}
+	return string(out), nil
+}
+
+func canonicalFolderPath(stored string) string {
+	if stored == "" {
+		return ""
+	}
+	var segments []string
+	if err := json.Unmarshal([]byte(stored), &segments); err != nil || len(segments) == 0 {
+		return ""
+	}
+	out, err := json.Marshal(segments)
+	if err != nil {
+		return ""
+	}
+	return string(out)
+}
+
+func samePayloadJSON(stored, desired []byte) bool {
+	var p requestPayload
+	if err := json.Unmarshal(stored, &p); err != nil {
+		return false
+	}
+	normalized, err := json.Marshal(p)
+	if err != nil {
+		return false
+	}
+	return bytes.Equal(normalized, desired)
+}
+
+func (s *apiServer) handleManageRequestGet(w http.ResponseWriter, r *http.Request) {
+	path := "requests/" + r.PathValue("id") + ".json"
+	if !validSyncPath(path) {
+		writeErr(w, http.StatusBadRequest, "invalid id")
+		return
+	}
+	s.serveSyncFile(w, r, path)
 }
 
 func (s *apiServer) handleManageDelete(w http.ResponseWriter, r *http.Request) {

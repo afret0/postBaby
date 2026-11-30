@@ -104,6 +104,7 @@ func (s *apiServer) routes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/sync/file", s.auth(s.handleSyncFileDelete, false))
 
 	mux.HandleFunc("GET /api/manage/tree", s.auth(s.handleManageTree, false))
+	mux.HandleFunc("GET /api/manage/requests/{id}", s.auth(s.handleManageRequestGet, false))
 	mux.HandleFunc("PUT /api/manage/workspaces", s.auth(s.handleManageWorkspace, false))
 	mux.HandleFunc("PUT /api/manage/collections", s.auth(s.handleManageCollection, false))
 	mux.HandleFunc("PUT /api/manage/requests", s.auth(s.handleManageRequest, false))
