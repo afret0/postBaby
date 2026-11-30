@@ -6,20 +6,37 @@ import 'package:path_provider/path_provider.dart';
 const macSandboxBundleId = 'com.afret0.postbaby';
 
 Future<String> resolveNativeDatabasePath(String name) async {
-  final docs = await getApplicationDocumentsDirectory();
-  final newPath = '${docs.path}/$name.sqlite';
   if (Platform.isMacOS) {
+    final support = await getApplicationSupportDirectory();
     final home = Platform.environment['HOME'];
     if (home != null) {
-      final legacyPath =
-          '$home/Library/Containers/$macSandboxBundleId/Data/Documents/$name.sqlite';
-      await migrateLegacySandboxDb(legacyPath: legacyPath, newPath: newPath);
+      return resolveMacDbPath(
+          name: name, supportDir: support.path, home: home);
+    }
+    return '${support.path}/$name.sqlite';
+  }
+  final docs = await getApplicationDocumentsDirectory();
+  return '${docs.path}/$name.sqlite';
+}
+
+Future<String> resolveMacDbPath({
+  required String name,
+  required String supportDir,
+  required String home,
+}) async {
+  final newPath = '$supportDir/$name.sqlite';
+  for (final legacyPath in [
+    '$home/Documents/$name.sqlite',
+    '$home/Library/Containers/$macSandboxBundleId/Data/Documents/$name.sqlite',
+  ]) {
+    if (await migrateLegacyDb(legacyPath: legacyPath, newPath: newPath)) {
+      break;
     }
   }
   return newPath;
 }
 
-Future<bool> migrateLegacySandboxDb({
+Future<bool> migrateLegacyDb({
   required String legacyPath,
   required String newPath,
 }) async {
@@ -38,6 +55,6 @@ Future<bool> migrateLegacySandboxDb({
       await side.copy('$newPath$suffix');
     }
   }
-  developer.log('done, 沙盒旧库已迁移到新位置, legacy: $legacyPath, new: $newPath');
+  developer.log('done, 旧库已迁移到新位置, legacy: $legacyPath, new: $newPath');
   return true;
 }

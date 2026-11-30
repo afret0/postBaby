@@ -45,7 +45,7 @@ go run . -migrate-from sqlite -migrate-from-dsn a.db -migrate-to mysql -migrate-
 
 ## 存储与同步契约（改动前必读，双端共享）
 
-- **沙盒开关会改数据目录（2026-11-29 真实事故）**：drift_flutter 默认落 `getApplicationDocumentsDirectory()`——mac 沙盒下是 `~/Library/Containers/com.afret0.postbaby/Data/Documents/postbaby.sqlite`，关沙盒后是 `~/Documents/postbaby.sqlite`；1.0.14 关沙盒当天用户「数据全没了」（其实是新路径建了空种子库）。修复：openExecutor 走 `DriftNativeOptions(databasePath:)` → [lib/data/db_path_io.dart](../lib/data/db_path_io.dart) `resolveNativeDatabasePath`，mac 上旧容器库存在且新位置无库时整组拷贝（含 -wal/-shm/-journal），新位置已有库**绝不覆盖**；`test/db_path_migration_test.dart` 锁定。以后再动 entitlements 沙盒开关必须复验数据目录。
+- **mac 数据库落 Application Support + WAL（2026-11-30 真实事故，取代 11-29 的 Documents 方案）**：`~/Documents` 受 TCC 保护，本机 release 是 ad-hoc 签名、每次重装 cdhash 变化即失效文件夹授权（tccd 日志 `Failed to match existing code requirement … kTCCServiceSystemPolicyDocumentsFolder`）——SQLite 建 journal/提交时目录 fsync 都要开目录，读得出写不进：pull 报 `SqliteException(14) unable to open database file`，或进程卡在 TCC 弹窗持有热 journal。修复双管齐下：① openExecutor 加 `setup: nativeSetup`（`PRAGMA busy_timeout=5000` + `journal_mode=WAL`，沿用服务端 sqlite 先例；PRAGMA busy_timeout 结果列名是 `timeout`），`test/db_wal_test.dart` 锁定；② [lib/data/db_path_io.dart](../lib/data/db_path_io.dart) mac 改落 `getApplicationSupportDirectory()` = `~/Library/Application Support/com.afret0.postbaby/postbaby.sqlite`（不受 TCC 保护，path_provider 递归建目录；沙盒 debug 自动落容器内），旧库迁移链 Documents 优先、沙盒容器次之（`migrateLegacyDb` 整组拷贝含 -wal/-shm/-journal，热 journal 首开自动回滚安全），新位置已有库**绝不覆盖**；`test/db_path_migration_test.dart` 锁定。历史：11-29 沙盒开关曾把库从容器挪到 Documents 引发「数据全没了」表象，本次迁库后 Documents/容器旧库只作迁移源保留不删。
 - 客户端 drift 库 [lib/data/app_db.dart](../lib/data/app_db.dart)。**drift 命名坑**：表 `Publishes` 生成的数据类是 `Publishe`（去尾 s）。测试用 `AppDb(NativeDatabase.memory(), clock: () => fakeNow)` 注入时钟。**迁移必须幂等**：多会话/worktree 构建共用同一个本机库，会出现结构超前于 `user_version` 的库（真实黑屏事故：`ALTER TABLE requests ADD examples` 撞 duplicate column，启动炸在 runApp 前）；onUpgrade 每步先用 `PRAGMA table_info` / `sqlite_master` 判存在再执行，`test/db_migration_test.dart` 锁定。
 - **testWidgets + drift 挂坑**：drift 的 DB Future 是真异步，在 testWidgets 的 FakeAsync  zone 里永不完成 → 泵 DB 的 widget 测试挂死到 pumpAndSettle 超时（tester 0% CPU 空等）；DB 操作必须包 `tester.runAsync(() async {...})`（先例 test/editor_focus_test.dart）。纯 widget 测试不碰 DB 才可直跑（先例 test/url_bar_align_test.dart）。
 - 同步文件布局：`manifest.json`（workspaces/collections/requests 元数据/environments 与 globals 的 vars 内联/tombstones）+ 每请求一个 `requests/<id>.json`（headers/params/bodyMode/body/description/examples）。服务端 store 直接读写同一布局，manage API 写入即出现在 manifest。
@@ -96,7 +96,7 @@ go run . -migrate-from sqlite -migrate-from-dsn a.db -migrate-to mysql -migrate-
 
 ## 交付流程（项目级授权，2026-11-28 用户明确）
 
-每次任务完成后自动安装并重启运行，无需逐次询问：`flutter build macos --release` → 若有旧进程先 `pgrep -x postbaby` 找到 PID 精确 kill → `rm -rf /Applications/postbaby.app && cp -R build/macos/Build/Products/Release/postbaby.app /Applications/` → `xattr -dr com.apple.quarantine /Applications/postbaby.app` → `open /Applications/postbaby.app` → `pgrep -x postbaby` 验证存活。
+每次任务完成后自动安装并重启运行，无需逐次询问：`flutter build macos --release` → 若有旧进程先 `pgrep -x postbaby` 找到 PID 精确 kill → `rm -rf /Applications/postbaby.app && cp -R build/macos/Build/Products/Release/postbaby.app /Applications/` → `xattr -dr com.apple.quarantine /Applications/postbaby.app` → `open /Applications/postbaby.app` → `pgrep -x postbaby` 验证存活。**重装后必须核对进程映射的快照是新的**（2026-11-30 真实坑：kill 后旧进程未退净时 `open` 会复用旧实例，新文件已经 cp 到位但跑的还是旧代码）：`lsof -p <PID> | grep 'App.framework/Versions/A/App$'` 的字节数必须等于 `build/.../App.framework/Versions/A/App` 的字节数，不等就再 kill 重装一次。
 
 任务完成且验证通过后**自动 commit + push，无需逐次确认**（2026-11-28 用户明确的项目级授权，优先于全局「commit 逐次确认」规矩，只在本仓库生效）：只提交本轮范围内的改动（含本 instructions 的更新），显式列路径 add，不 `git add .`；message 沿用 `<版本号>: <中文描述>`（版本号取 pubspec.yaml）+ `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>` trailer。验证或构建失败不提交不 push；push 失败（远程领先需 rebase、冲突、hooks 拦截）停下报告，不 force push、不 amend。
 
@@ -136,7 +136,7 @@ Header 预设（2026-11-28 用户确认：按工作空间各一份、同名覆�
 - Postman API key 在 `~/Downloads/postman-key`（PMAK-，别回显）；`GET /globals` 是 404（公开 API 无 globals 端点）；空间列表可能含已删集合（拉取按 404 跳过）。
 - 迁移 id 用 uuidv5(URL ns, 'postbaby-migrate:<kind>:<postmanId>')，重跑幂等；写入走 applyRemote*（与 UI 导入同链路）。
 - **`flutter test <仓库外路径.dart>` 可直接跑纯 Dart main()**（import package:postbaby/* 正常解析，"No tests ran" 属正常退出 0），一次性工具不用进仓库；flutter 命令必须带镜像 env。
-- 应用库真实路径 `~/Library/Containers/com.afret0.postbaby/Data/Documents/postbaby.sqlite`（sandbox 容器）；**SQL 列名是 snake_case**（workspace_id/collection_id/body_mode），drift Dart 侧才是 camelCase。直写库前先 `.backup`、pgrep -x postbaby 精确 kill、写完 open 重开。
+- 应用库真实路径 `~/Library/Application Support/com.afret0.postbaby/postbaby.sqlite`（2026-11-30 起；旧 Documents/容器库仅作迁移源保留）；**SQL 列名是 snake_case**（workspace_id/collection_id/body_mode），drift Dart 侧才是 camelCase。直写库前先 `.backup`、pgrep -x postbaby 精确 kill、写完 open 重开；WAL 库只读查询要带 `.timeout 8000` 否则易报 database is locked。
 - 源数据本身有 2 条非法 JSON body（GetWhiteBlackList 尾部 ¢、guild 移除成员 {"uid":}），按原文保真迁移，勿"修复"。
 
 ## ⌘, 打开设置（2026-11-28，全局规矩 flutter-keyboard-shortcuts 标配）

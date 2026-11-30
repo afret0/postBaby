@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
+import 'package:sqlite3/common.dart';
 import 'package:uuid/uuid.dart';
 
 import 'db_path_stub.dart' if (dart.library.io) 'db_path_io.dart';
@@ -85,10 +86,23 @@ class Publishes extends Table {
   TextColumn get docId => text()();
   TextColumn get password => text().withDefault(const Constant(''))();
   IntColumn get updateAt => integer()();
+  IntColumn get refreshHours =>
+      integer().withDefault(const Constant(defaultDocRefreshHours))();
 
   @override
   Set<Column> get primaryKey => {collectionId};
 }
+
+const defaultDocRefreshHours = 3;
+
+const docRefreshChoices = [
+  (hours: defaultDocRefreshHours, label: '每 3 小时'),
+  (hours: 1, label: '每 1 小时'),
+  (hours: 6, label: '每 6 小时'),
+  (hours: 12, label: '每 12 小时'),
+  (hours: 24, label: '每 24 小时'),
+  (hours: 0, label: '关闭'),
+];
 
 class Settings extends Table {
   TextColumn get key => text()();
@@ -457,10 +471,20 @@ class AppDb extends _$AppDb {
     kindGlobals,
   ];
 
+  static void nativeSetup(CommonDatabase db) {
+    db.execute('PRAGMA busy_timeout = 5000');
+    final rows = db.select('PRAGMA journal_mode = WAL');
+    final mode = rows.isEmpty ? '' : '${rows.first['journal_mode']}';
+    if (mode != 'wal') {
+      developer.log('fail, WAL 开启失败仍用回滚日志, mode: $mode');
+    }
+  }
+
   static QueryExecutor openExecutor({String name = 'postbaby'}) => driftDatabase(
         name: name,
         native: DriftNativeOptions(
           databasePath: () => resolveNativeDatabasePath(name),
+          setup: nativeSetup,
         ),
         web: DriftWebOptions(
           sqlite3Wasm: Uri.parse('sqlite3.wasm'),
@@ -469,7 +493,7 @@ class AppDb extends _$AppDb {
       );
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -485,6 +509,9 @@ class AppDb extends _$AppDb {
           }
           if (from < 4 && !await _columnExists('requests', 'examples')) {
             await m.addColumn(requests, requests.examples);
+          }
+          if (!await _columnExists('publishes', 'refresh_hours')) {
+            await m.addColumn(publishes, publishes.refreshHours);
           }
           if (from < 5) {
             await customStatement(
@@ -903,12 +930,14 @@ class AppDb extends _$AppDb {
     required String collectionId,
     required String docId,
     String password = '',
+    int refreshHours = defaultDocRefreshHours,
   }) =>
       into(publishes).insertOnConflictUpdate(Publishe(
         collectionId: collectionId,
         docId: docId,
         password: password,
         updateAt: clock(),
+        refreshHours: refreshHours,
       ));
 
   Future<void> removePublish(String collectionId) =>
