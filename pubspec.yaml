@@ -2,7 +2,7 @@ name: postbaby
 description: "Personal multi-platform API client with workspaces, environments, WebDAV/OSS incremental sync and password-gated doc publishing."
 publish_to: 'none'
 
-version: 1.0.24+25
+version: 1.0.25+26
 
 environment:
   sdk: ^3.13.5

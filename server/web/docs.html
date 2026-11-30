@@ -172,9 +172,9 @@ td.d { color: var(--ink-muted); }
   border-radius: 6px; background: var(--surface-alt); font-size: 12px; cursor: pointer; outline: none;
 }
 .snip-code {
-  margin: 0; padding: 12px; max-height: 560px; overflow: auto;
+  margin: 0; padding: 12px; max-height: 560px; overflow-y: auto;
   font: 11.5px/1.65 ui-monospace, Menlo, Consolas, monospace;
-  white-space: pre; user-select: text; background: var(--surface);
+  white-space: pre-wrap; word-break: break-all; user-select: text; background: var(--surface);
 }
 .snip-hint { padding: 16px 14px; color: var(--ink-faint); font-size: 12.5px; }
 .snip-toggle {
