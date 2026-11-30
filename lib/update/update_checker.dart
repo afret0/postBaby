@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 
 import 'package:http/http.dart' as http;
 
+const updateSkippedVersionKey = 'updateSkippedVersion';
 const updateRepoApiLatest =
     'https://api.github.com/repos/afret0/postBaby/releases/latest';
 const updateRepoReleasePage =
@@ -64,9 +65,14 @@ int compareVersions(String a, String b) {
   return 0;
 }
 
-bool shouldUpdate(String current, String latest) {
+bool shouldUpdate(String current, String latest, String? skipped) {
   if (parseVersionParts(current) == null ||
       parseVersionParts(latest) == null) {
+    return false;
+  }
+  if (skipped != null &&
+      parseVersionParts(skipped) != null &&
+      compareVersions(latest, skipped) == 0) {
     return false;
   }
   return compareVersions(latest, current) > 0;

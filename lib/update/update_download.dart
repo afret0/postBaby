@@ -1,5 +1,7 @@
 import 'dart:developer' as developer;
 
+import 'package:flutter/foundation.dart';
+
 import 'update_checker.dart';
 import 'update_installer.dart';
 
@@ -10,7 +12,7 @@ typedef UpdateDownloader = Future<String> Function(String url, String fileName,
 typedef ExistingDownloadCheck = Future<String?> Function(
     String fileName, int expectedSize);
 
-class SilentUpdateDownload {
+class SilentUpdateDownload extends ChangeNotifier {
   SilentUpdateDownload({
     UpdateDownloader? downloader,
     ExistingDownloadCheck? existingCheck,
@@ -27,8 +29,11 @@ class SilentUpdateDownload {
 
   String? version;
   UpdateAsset? asset;
+  int received = 0;
+  int total = 0;
   String? readyPath;
   Object? error;
+  bool _cancelled = false;
   bool _running = false;
   int _generation = 0;
   Future<void>? _future;
@@ -37,12 +42,14 @@ class SilentUpdateDownload {
 
   bool get ready => readyPath != null;
 
+  bool get downloading => _running && !ready && error == null;
+
   void ensureStarted(UpdateRelease release) {
     if (!_installSupported) {
       developer.log('skip, 当前平台不支持应用内更新, 不下载');
       return;
     }
-    if (matches(release) && (ready || _running)) return;
+    if (matches(release) && (ready || downloading || _running)) return;
     final a = release.assetFor(updatePlatform);
     if (a == null) {
       developer.log('skip, release 没有当前平台产物, platform: $updatePlatform');
@@ -50,10 +57,17 @@ class SilentUpdateDownload {
     }
     version = release.version;
     asset = a;
+    received = 0;
+    total = a.size;
     readyPath = null;
     error = null;
+    _cancelled = false;
     developer.log(
         'hit, 开始静默下载更新包, version: ${release.version}, size: ${a.size}');
+    _launch(a);
+  }
+
+  void _launch(UpdateAsset a) {
     final gen = ++_generation;
     _running = true;
     _future = () async {
@@ -62,11 +76,17 @@ class SilentUpdateDownload {
         if (_generation != gen) return;
         if (existing != null) {
           readyPath = existing;
+          received = a.size;
           developer.log('hit, 复用已下载更新包, path: $existing');
           return;
         }
         final path = await _downloader(a.url, a.name,
-            onProgress: (r, t) {}, isCancelled: () => _generation != gen);
+            onProgress: (r, t) {
+          if (_generation != gen) return;
+          received = r;
+          if (t > 0) total = t;
+          notifyListeners();
+        }, isCancelled: () => _cancelled || _generation != gen);
         if (_generation != gen) return;
         readyPath = path;
         developer.log('done, 更新包静默下载完成, version: $version, path: $path');
@@ -75,9 +95,39 @@ class SilentUpdateDownload {
         error = err;
         developer.log('fail, 更新包静默下载失败, version: $version, err: $err');
       } finally {
-        if (_generation == gen) _running = false;
+        if (_generation == gen) {
+          _running = false;
+          notifyListeners();
+        }
       }
     }();
+    notifyListeners();
+  }
+
+  void restart() {
+    final a = asset;
+    if (a == null || _running) return;
+    received = 0;
+    readyPath = null;
+    error = null;
+    _cancelled = false;
+    developer.log('hit, 重试静默下载, version: $version');
+    _launch(a);
+  }
+
+  void cancel() {
+    if (version == null) return;
+    _cancelled = true;
+    _generation++;
+    _running = false;
+    version = null;
+    asset = null;
+    readyPath = null;
+    error = null;
+    received = 0;
+    total = 0;
+    developer.log('done, 已取消静默下载并清空任务');
+    notifyListeners();
   }
 
   Future<String> waitReady() async {

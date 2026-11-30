@@ -35,14 +35,13 @@ Future<void> main() async {
   await state.manageApi.reload();
   activeWindowSession?.onCloseFlush = () async {
     await state.flushPendingSave();
-    await applyPendingUpdateOnExit();
   };
   final bg = BgState(db);
   await bg.init();
   developer.log('done, postBaby 启动完成');
   runApp(PbApp(state: state, bg: bg));
   unawaited(clearSelfQuarantine());
-  unawaited(checkUpdateSilently());
+  unawaited(checkUpdateSilently(db));
 }
 
 bool isDesktopPlatform() {
@@ -77,7 +76,6 @@ class _PbAppState extends State<PbApp> {
       onExitRequested: () async {
         developer.log('hit, 应用退出前先落盘未保存修改');
         await widget.state.flushPendingSave();
-        await applyPendingUpdateOnExit();
         return AppExitResponse.exit;
       },
     );

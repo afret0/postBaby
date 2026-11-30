@@ -64,16 +64,17 @@ Future<String> downloadUpdate(String url, String fileName,
   }
 }
 
-Future<PendingUpdate> prepareUpdate(String packagePath, String version) async {
-  if (Platform.isMacOS) return _prepareMac(packagePath, version);
-  if (Platform.isWindows) return _prepareWindows(packagePath, version);
-  throw UnsupportedError('当前平台不支持应用内更新');
+Future<String> installUpdate(String path) async {
+  if (Platform.isMacOS) return _installMac(path);
+  if (Platform.isWindows) return _installWindows(path);
+  throw UnsupportedError('当前平台不支持应用内安装');
 }
 
-Future<PendingUpdate> _prepareMac(String dmgPath, String version) async {
+Future<String> _installMac(String dmgPath) async {
   final target = macAppBundlePath(Platform.resolvedExecutable);
   if (target == null) {
-    throw const FormatException('运行位置不是 .app 包, 跳过替换');
+    developer.log('fail, 运行位置不是 .app 包无法替换, exe: ${Platform.resolvedExecutable}');
+    throw const FormatException('运行位置不是 .app 包, 无法应用内更新');
   }
   final attach = await Process.run(
       'hdiutil', ['attach', '-nobrowse', '-readonly', dmgPath]);
@@ -93,18 +94,13 @@ Future<PendingUpdate> _prepareMac(String dmgPath, String version) async {
     }
     await Process.run('hdiutil', ['detach', mount]);
     await clearQuarantine('${staging.path}/postbaby.app');
-    final script = File('${staging.path}/apply.sh');
-    script.writeAsStringSync(macApplyScript(
+    final script = File('${staging.path}/install.sh');
+    script.writeAsStringSync(macInstallScript(
         pid: pid, stagingDir: staging.path, targetApp: target));
-    developer.log(
-        'done, mac 更新已就绪待退出替换, version: $version, target: $target');
-    return PendingUpdate(
-      version: version,
-      stagingDir: staging.path,
-      executable: '/bin/sh',
-      arguments: [script.path],
-      startProcess: _startDetached,
-    );
+    await Process.start('/bin/sh', [script.path],
+        mode: ProcessStartMode.detached);
+    developer.log('done, mac 更新脚本已派出退出后替换并重启, target: $target');
+    exit(0);
   } catch (err) {
     await Process.run('hdiutil', ['detach', mount]);
     staging.deleteSync(recursive: true);
@@ -112,7 +108,7 @@ Future<PendingUpdate> _prepareMac(String dmgPath, String version) async {
   }
 }
 
-Future<PendingUpdate> _prepareWindows(String zipPath, String version) async {
+Future<String> _installWindows(String zipPath) async {
   final staging = await Directory.systemTemp.createTemp('postbaby_update_');
   final extracted = '${staging.path}\\app';
   final expand = await Process.run('powershell', [
@@ -130,33 +126,26 @@ Future<PendingUpdate> _prepareWindows(String zipPath, String version) async {
     throw const FormatException('更新包里没有 postbaby.exe');
   }
   final installDir = File(Platform.resolvedExecutable).parent.path;
-  final script = File('${staging.path}\\apply.ps1');
-  script.writeAsStringSync(windowsApplyScript());
-  developer.log(
-      'done, windows 更新已就绪待退出替换, version: $version, dst: $installDir');
-  return PendingUpdate(
-    version: version,
-    stagingDir: staging.path,
-    executable: 'powershell',
-    arguments: [
-      '-NoProfile',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-WindowStyle',
-      'Hidden',
-      '-File',
-      script.path,
-      '$pid',
-      extracted,
-      installDir,
-      staging.path,
-    ],
-    startProcess: _startDetached,
-  );
-}
-
-Future<void> _startDetached(String executable, List<String> arguments) async {
-  await Process.start(executable, arguments, mode: ProcessStartMode.detached);
+  final script = File('${staging.path}\\install.ps1');
+  script.writeAsStringSync(windowsInstallScript());
+  await Process.start(
+      'powershell',
+      [
+        '-NoProfile',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-WindowStyle',
+        'Hidden',
+        '-File',
+        script.path,
+        '$pid',
+        extracted,
+        installDir,
+        staging.path,
+      ],
+      mode: ProcessStartMode.detached);
+  developer.log('done, windows 更新脚本已派出退出后替换并重启, dst: $installDir');
+  exit(0);
 }
 
 Future<void> clearQuarantine(String path) async {
@@ -165,3 +154,18 @@ Future<void> clearQuarantine(String path) async {
     developer.log('done, 已清除隔离标记, path: $path');
   }
 }
+
+Future<void> openExternalUrl(String url) async {
+  if (Platform.isMacOS) {
+    await Process.run('open', [url]);
+  } else if (Platform.isWindows) {
+    await Process.run('cmd', ['/c', 'start', '', url]);
+  } else if (Platform.isLinux) {
+    await Process.run('xdg-open', [url]);
+  } else {
+    developer.log('skip, 当前平台不支持打开外部链接, platform: $updatePlatform');
+    return;
+  }
+  developer.log('done, 已交由系统浏览器打开, url: $url');
+}
+

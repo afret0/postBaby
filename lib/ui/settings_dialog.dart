@@ -8,6 +8,8 @@ import '../state/app_state.dart';
 import '../state/bg_state.dart';
 import '../sync/server_store.dart';
 import '../sync/sync_engine.dart';
+import '../update/app_version.dart';
+import '../update/update_flow.dart';
 import 'shell_background.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -33,6 +35,7 @@ class _SettingsDialog extends StatefulWidget {
 
 class _SettingsDialogState extends State<_SettingsDialog> {
   Map<String, String>? _settings;
+  String _appVersion = '';
   bool _saving = false;
   final Map<String, TextEditingController> _controllers = {};
 
@@ -65,6 +68,10 @@ class _SettingsDialogState extends State<_SettingsDialog> {
       return;
     }
     setState(() => _settings = settings);
+    final version = await loadAppVersion();
+    if (mounted && version.isNotEmpty) {
+      setState(() => _appVersion = version);
+    }
   }
 
   TextEditingController _controller(String key, String fallback) {
@@ -390,6 +397,52 @@ class _SettingsDialogState extends State<_SettingsDialog> {
                             }
                             _save(AppDb.historyMaxMbKey, '$parsed');
                           },
+                        ),
+                        const SectionLabel('关于'),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: spaceMd, vertical: spaceSm),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 180,
+                                child: Text('版本',
+                                    style: TextStyle(
+                                        fontSize: 13, color: tokens.ink)),
+                              ),
+                              Text(_appVersion,
+                                  style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontFamily: monoFamily,
+                                      fontWeight: FontWeight.w600,
+                                      color: tokens.accentText)),
+                            ],
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: spaceMd, vertical: spaceSm),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 180,
+                                child: Text('检查更新',
+                                    style: TextStyle(
+                                        fontSize: 13, color: tokens.ink)),
+                              ),
+                              Text('从 GitHub Release 获取新版本',
+                                  style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: tokens.inkMuted)),
+                              const SizedBox(width: spaceMd),
+                              OutlinedButton(
+                                onPressed: () =>
+                                    checkUpdateManually(context, state),
+                                child: const Text('检查…',
+                                    style: TextStyle(fontSize: 12.5)),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),

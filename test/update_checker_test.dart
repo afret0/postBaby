@@ -15,11 +15,19 @@ void main() {
   });
 
   test('只有更高版本才更新，坏值一律不更新', () {
-    expect(shouldUpdate('v1.0.13', '1.0.14'), isTrue);
-    expect(shouldUpdate('1.0.14', '1.0.14'), isFalse);
-    expect(shouldUpdate('1.0.14', '1.0.13'), isFalse);
-    expect(shouldUpdate('', '1.0.14'), isFalse);
-    expect(shouldUpdate('1.0.14', ''), isFalse);
+    expect(shouldUpdate('v1.0.13', '1.0.14', null), isTrue);
+    expect(shouldUpdate('1.0.14', '1.0.14', null), isFalse);
+    expect(shouldUpdate('1.0.14', '1.0.13', null), isFalse);
+    expect(shouldUpdate('', '1.0.14', null), isFalse);
+    expect(shouldUpdate('1.0.14', '', null), isFalse);
+  });
+
+  test('跳过只压住该版本，更新的新版恢复提醒，坏跳过值忽略', () {
+    expect(shouldUpdate('1.0.13', '1.0.14', '1.0.14'), isFalse);
+    expect(shouldUpdate('1.0.13', '1.0.15', '1.0.14'), isTrue);
+    expect(shouldUpdate('1.0.13', '1.0.14', '1.0.13'), isTrue);
+    expect(shouldUpdate('1.0.13', '1.0.14', 'bad'), isTrue);
+    expect(shouldUpdate('1.0.13', 'v1.0.14', 'v1.0.14'), isFalse);
   });
 
   test('pubspec 文本解析当前版本', () {
