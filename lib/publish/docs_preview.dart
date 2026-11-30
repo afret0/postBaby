@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 class DocsPreview {
   static const _snippetsTag =
       '<script src="/assets/docs_snippets.js"></script>';
+  static const _markdownTag =
+      '<script src="/assets/docs_markdown.js"></script>';
   static const _docIdLine = 'const docId = "__DOC_ID__";';
   static const _logoRef = 'src="/logo.png"';
   static const _gate = r'''function gate(message, name) {
@@ -83,11 +85,13 @@ async function refreshView() {
   static String buildOfflineHtml({
     required String template,
     required String snippetsJs,
+    required String markdownJs,
     required String logoDataUri,
     required Map<String, dynamic> view,
   }) {
     for (final anchor in [
       _snippetsTag,
+      _markdownTag,
       _docIdLine,
       _logoRef,
       _gate,
@@ -101,8 +105,10 @@ async function refreshView() {
       }
     }
     final safeJs = snippetsJs.replaceAll('</script', r'<\/script');
-    var html =
-        template.replaceAll(_snippetsTag, '<script>\n$safeJs\n</script>');
+    final safeMarkdownJs = markdownJs.replaceAll('</script', r'<\/script');
+    var html = template.replaceAll(
+        _markdownTag, '<script>\n$safeMarkdownJs\n</script>');
+    html = html.replaceAll(_snippetsTag, '<script>\n$safeJs\n</script>');
     html = html.replaceAll('$_gate\n\n', '');
     html = html.replaceAll(_refreshFns, '');
     html = html.replaceAll('$_docIdLine\n', '');
@@ -130,12 +136,15 @@ async function refreshView() {
     final template = await rootBundle.loadString('server/web/docs.html');
     final snippetsJs =
         await rootBundle.loadString('server/web/docs_snippets.js');
+    final markdownJs =
+        await rootBundle.loadString('server/web/docs_markdown.js');
     final logo = await rootBundle.load('assets/logo.png');
     final logoDataUri =
         'data:image/png;base64,${base64Encode(logo.buffer.asUint8List())}';
     final html = buildOfflineHtml(
       template: template,
       snippetsJs: snippetsJs,
+      markdownJs: markdownJs,
       logoDataUri: logoDataUri,
       view: {
         'name': name,

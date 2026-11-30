@@ -228,6 +228,77 @@ void main() {
     expect(await b.db.setting(key), 'false');
   });
 
+  test('集合与文件夹说明随集合 meta 同步', () async {
+    final (_, colId, req) = await seedRequest(a);
+    await a.db.saveRequest(
+        req.copyWith(folderPath: jsonEncode(['internal', 'sub'])));
+    Device.now += 1000;
+    await a.db.updateCollectionMeta(colId, 'Col', '集合说明');
+    await a.db.updateFolderDoc(colId, ['internal'], '文件夹说明');
+    await a.sync();
+    await b.sync();
+    final col = (await b.db.collectionById(colId))!;
+    expect(col.description, '集合说明');
+    expect(FolderDocs.decode(col.folderDocs)['internal'], '文件夹说明');
+
+    Device.now += 1000;
+    await b.db.updateFolderDoc(colId, ['internal'], 'B 端修改');
+    await b.sync();
+    await a.sync();
+    expect(
+        FolderDocs.decode((await a.db.collectionById(colId))!.folderDocs)[
+            'internal'],
+        'B 端修改');
+  });
+
+  test('修改文件夹说明只动 manifest 不重传请求文件', () async {
+    final (_, colId, req) = await seedRequest(a);
+    await a.db.saveRequest(
+        req.copyWith(folderPath: jsonEncode(['internal'])));
+    await a.sync();
+    final fileEtag = store.etagOf('requests/${req.id}.json');
+    Device.now += 1000;
+    await a.db.updateFolderDoc(colId, ['internal'], '说明');
+    final outcome = await a.engine.requestSync('manual');
+    expect(outcome.error, isNull);
+    expect(outcome.uploaded, 0);
+    expect(store.etagOf('requests/${req.id}.json'), fileEtag);
+  });
+
+  test('旧版 base 缺 folderDocs 键内容未变不 bump 集合', () async {
+    final (_, colId, _) = await seedRequest(a);
+    await a.sync();
+    final states = await a.db.syncStateMap();
+    final base = jsonDecode(states[colId]!.baseJson) as Map<String, dynamic>;
+    base.remove('folderDocs');
+    await a.db.setSyncState(colId, AppDb.kindCollection, base);
+    final before = (await a.db.collectionById(colId))!.updateAt;
+    final outcome = await a.engine.requestSync('manual');
+    expect(outcome.error, isNull);
+    expect((await a.db.collectionById(colId))!.updateAt, before);
+  });
+
+  test('文件夹改名重写子树并随同步传播', () async {
+    final (_, colId, req) = await seedRequest(a);
+    await a.db.saveRequest(
+        req.copyWith(folderPath: jsonEncode(['internal', 'sub'])));
+    await a.db.updateFolderDoc(colId, ['internal'], '父说明');
+    await a.db.updateFolderDoc(colId, ['internal', 'sub'], '子说明');
+    await a.sync();
+    await b.sync();
+    Device.now += 1000;
+    expect(await a.db.renameFolder(colId, ['internal'], 'outer'), true);
+    await a.sync();
+    await b.sync();
+    final bReq = (await b.db.requestsOf(colId)).single;
+    expect(jsonDecode(bReq.folderPath), ['outer', 'sub']);
+    final docs =
+        FolderDocs.decode((await b.db.collectionById(colId))!.folderDocs);
+    expect(docs['outer'], '父说明');
+    expect(docs['outer/sub'], '子说明');
+    expect(docs.containsKey('internal'), false);
+  });
+
   test('incremental update propagates and etag short-circuits', () async {
     final (_, colId, req) = await seedRequest(a);
     await a.sync();

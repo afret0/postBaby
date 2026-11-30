@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -159,22 +157,31 @@ void main() {
       await state.init();
       final ws1 = state.workspaceId!;
       final first = state.collections.first.id;
+      expect(state.collapsedCollections, {first}, reason: '无记录默认折叠');
       now += 1000;
       await state.createCollection('Second');
+      final second =
+          state.collections.firstWhere((c) => c.name == 'Second').id;
+      expect(state.collapsedCollections, isNot(contains(second)),
+          reason: '手动新建默认展开');
+      expect(
+          await db.setting('${AppDb.collapsedCollectionKeyPrefix}$second'),
+          'false');
+      await state.toggleCollectionCollapsed(first);
+      expect(state.collapsedCollections, isEmpty);
+      expect(
+          await db.setting('${AppDb.collapsedCollectionKeyPrefix}$first'),
+          'false');
       await state.toggleCollectionCollapsed(first);
       expect(state.collapsedCollections, {first});
       expect(
           await db.setting('${AppDb.collapsedCollectionKeyPrefix}$first'),
           'true');
       await state.createWorkspace('Other');
-      expect(state.collapsedCollections, isEmpty);
+      expect(state.collapsedCollections, isEmpty,
+          reason: '新工作空间自带集合默认展开');
       await state.selectWorkspace(ws1);
       expect(state.collapsedCollections, {first});
-      await state.toggleCollectionCollapsed(first);
-      expect(state.collapsedCollections, isEmpty);
-      expect(
-          await db.setting('${AppDb.collapsedCollectionKeyPrefix}$first'),
-          'false');
     });
 
     test('折叠所有集合全部持久化，重复调用幂等', () async {
@@ -216,6 +223,44 @@ void main() {
       await state.deleteCollection(first);
       expect(
           await db.setting('${AppDb.collapsedCollectionKeyPrefix}$first'), '');
+    });
+
+    test('文件夹无记录默认折叠，展开记录重启后保留', () async {
+      await db.setSetting(AppDb.syncAutoKey, 'false');
+      await state.init();
+      final col = state.collections.first.id;
+      now += 1000;
+      final reqId = await db.createRequest(col, name: 'R');
+      await (db.update(db.requests)..where((t) => t.id.equals(reqId)))
+          .write(const RequestsCompanion(folderPath: Value('["F","S"]')));
+      await state.refreshAfterSync();
+      expect(state.collapsedCollections, {col});
+      expect(state.collapsedFolders, {'$col/F', '$col/F/S'});
+      await state.toggleFolderCollapsed('$col/F');
+      expect(await db.setting('${AppDb.collapsedFolderKeyPrefix}$col/F'),
+          'false');
+      state.dispose();
+      sync.dispose();
+      sync = SyncEngine(db, storeOverride: FakeStore());
+      sync.autoSync = false;
+      state = AppState(db, sync);
+      await state.init();
+      expect(state.collapsedCollections, {col}, reason: '重启不改折叠状态');
+      expect(state.collapsedFolders, {'$col/F/S'},
+          reason: '已展开的文件夹保持展开');
+    });
+
+    test('折叠集合上新建接口自动展开并持久化', () async {
+      await db.setSetting(AppDb.syncAutoKey, 'false');
+      await state.init();
+      final col = state.collections.first.id;
+      expect(state.collapsedCollections, {col});
+      now += 1000;
+      await state.createRequest(col);
+      expect(state.collapsedCollections, isEmpty);
+      expect(
+          await db.setting('${AppDb.collapsedCollectionKeyPrefix}$col'),
+          'false');
     });
   });
 

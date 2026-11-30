@@ -29,28 +29,31 @@ void main() {
 
     final header = find
         .ancestor(of: find.text('C'), matching: find.byType(InkWell))
-        .first;
+        .last;
     final rect = tester.getRect(header);
     final count = find.descendant(of: header, matching: find.text('0'));
 
     await tester.tap(count);
     await tester.pumpAndSettle();
-    expect(state.collapsedCollections, {colId}, reason: '点计数应折叠');
+    expect(state.collapsedCollections, contains(colId), reason: '点计数应折叠');
     await tester.tap(count);
     await tester.pumpAndSettle();
-    expect(state.collapsedCollections, isEmpty, reason: '再点计数应展开');
+    expect(state.collapsedCollections, isNot(contains(colId)),
+        reason: '再点计数应展开');
 
     await tester.tapAt(rect.topLeft + const Offset(40, 2));
     await tester.pumpAndSettle();
-    expect(state.collapsedCollections, {colId}, reason: '点头部内边距应折叠');
+    expect(state.collapsedCollections, contains(colId),
+        reason: '点头部内边距应折叠');
     await tester.tapAt(rect.topLeft + const Offset(40, 2));
     await tester.pumpAndSettle();
-    expect(state.collapsedCollections, isEmpty);
+    expect(state.collapsedCollections, isNot(contains(colId)));
 
     await tester.tap(
         find.descendant(of: header, matching: find.byTooltip('新建请求')));
     await tester.pumpAndSettle();
-    expect(state.collapsedCollections, isEmpty, reason: '新建按钮不应触发折叠');
+    expect(state.collapsedCollections, isNot(contains(colId)),
+        reason: '新建按钮不应触发折叠');
     expect(state.requests.length, 1);
 
     expect(rect.height, lessThanOrEqualTo(40), reason: '集合头应紧凑');

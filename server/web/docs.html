@@ -119,6 +119,26 @@ h4.folder-heading, h5.folder-heading, h6.folder-heading { font-size: 13px; font-
 .sec { font-size: 11px; font-weight: 700; letter-spacing: 1px; color: var(--ink-faint); margin: 16px 0 6px; text-transform: uppercase; display: flex; align-items: center; gap: 8px; }
 .sec:first-child { margin-top: 0; }
 .desc { color: var(--ink-muted); white-space: pre-wrap; user-select: text; font-size: 13px; }
+.folder-desc { margin: 0 0 16px; }
+.md { color: var(--ink-muted); font-size: 13px; line-height: 1.7; user-select: text; }
+.md > :first-child { margin-top: 0; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { color: var(--ink); margin: 14px 0 6px; line-height: 1.4; }
+.md h1 { font-size: 20px; } .md h2 { font-size: 17px; } .md h3 { font-size: 15px; }
+.md h4 { font-size: 14px; } .md h5, .md h6 { font-size: 13px; }
+.md p, .md ul, .md ol, .md blockquote, .md pre, .md table { margin: 0 0 8px; }
+.md ul, .md ol { padding-left: 24px; }
+.md li { margin: 2px 0; }
+.md a { color: var(--accent-text); }
+.md code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; background: var(--surface-alt); padding: 1px 5px; border-radius: 4px; color: var(--ink); }
+.md pre { background: var(--surface-alt); border: 1px solid var(--hairline); border-radius: 8px; padding: 12px; overflow-x: auto; }
+.md pre code { background: none; padding: 0; }
+.md blockquote { border-left: 3px solid var(--hairline); padding: 2px 12px; background: var(--surface-alt); border-radius: 4px; }
+.md table { border-collapse: collapse; }
+.md th, .md td { border: 1px solid var(--hairline); padding: 4px 10px; text-align: left; }
+.md th { color: var(--ink); }
+.md hr { border: none; border-top: 1px solid var(--hairline); margin: 12px 0; }
+.md img { max-width: 100%; }
+.intro .md { margin-top: 8px; }
 pre.code {
   background: var(--surface-alt); border: 1px solid var(--hairline);
   border-radius: 8px; padding: 12px; overflow-x: auto;
@@ -256,6 +276,7 @@ body.resizing * { cursor: col-resize !important; }
 </head>
 <body>
 <div id="root"><div class="empty">加载中…</div></div>
+<script src="/assets/docs_markdown.js"></script>
 <script src="/assets/docs_snippets.js"></script>
 <script>
 const docId = "__DOC_ID__";
@@ -300,12 +321,30 @@ function descText(d) {
   return typeof d === 'string' ? d : (d.content || '');
 }
 
+function mdHtml(text) {
+  if (typeof marked === 'undefined') return `<span style="white-space:pre-wrap">${vars(esc(text))}</span>`;
+  const html = marked.parse(String(text).replace(/</g, '&lt;'), { gfm: true, breaks: true, async: false })
+    .replace(/<a href="/g, '<a target="_blank" rel="noopener noreferrer" href="');
+  return html.split(/(<[^>]*>)/).map((seg, i) => i % 2 ? seg : vars(seg)).join('');
+}
+
 function kvTable(items, label) {
   const rows = (items || []).filter(i => i && !i.disabled);
   if (!rows.length) return '';
   const hasDesc = rows.some(i => i.description);
   return `<div class="sec">${label}</div><table><tr><th>Key</th><th>Value</th>${hasDesc ? '<th>说明</th>' : ''}</tr>` +
     rows.map(i => `<tr><td class="k">${vars(esc(i.key))}</td><td class="v">${vars(esc(i.value))}</td>${hasDesc ? `<td class="d">${esc(i.description || '')}</td>` : ''}</tr>`).join('') + '</table>';
+}
+
+function collectFolderDocs(items, path, out) {
+  for (const item of items || []) {
+    if (!Array.isArray(item.item)) continue;
+    const next = [...path, item.name || '未命名分组'];
+    const desc = descText(item.description);
+    if (desc) out[JSON.stringify(next)] = desc;
+    collectFolderDocs(item.item, next, out);
+  }
+  return out;
 }
 
 function flattenRequests(items, path, out) {
@@ -443,7 +482,7 @@ function renderSection(entry, copyStore, langOptions) {
       ${path.length ? `<div class="req-path">${esc(path.join(' / '))}</div>` : ''}
       <div class="url-row"><pre class="url-block">${vars(esc(url))}</pre><button class="copy-btn" data-copy="url-${id}">复制</button></div>
       <div class="req-detail">
-        ${desc ? `<div class="sec">说明</div><div class="desc">${vars(esc(desc))}</div>` : ''}
+        ${desc ? `<div class="sec">说明</div><div class="md">${mdHtml(desc)}</div>` : ''}
         ${detail}
         ${responsesSection(item, id, copyStore)}
       </div>
@@ -646,6 +685,8 @@ function renderBody(langOptions) {
       if (en.path[i] !== prevPath[i]) {
         const level = Math.min(i + 1, 6);
         heads += `<h${level} class="folder-heading" id="folder-${seq++}">${esc(en.path[i])}</h${level}>`;
+        const folderDesc = (state.folderDocs || {})[JSON.stringify(en.path.slice(0, i + 1))];
+        if (folderDesc) heads += `<div class="folder-desc md">${mdHtml(folderDesc)}</div>`;
       }
     }
     prevPath = en.path;
@@ -664,6 +705,7 @@ function render(view) {
   const name = view.name || info.name || '接口文档';
   document.title = name + ' · postBaby';
   state.entries = flattenRequests(items, [], []);
+  state.folderDocs = collectFolderDocs(items, [], {});
   state.snipOpen = loadSnipOpen(new Set(state.entries.map(en => en.id)));
   state.lang = currentLang();
   const langOptions = PbSnippets.languages
@@ -687,7 +729,7 @@ function render(view) {
       <nav class="nav" id="nav">${renderNav(items)}<div class="nav-empty" id="nav-empty">无匹配请求</div></nav>
     </aside>
     <main class="main">
-      ${desc ? `<div class="intro card"><div class="intro-title">${esc(name)}</div><div class="desc">${vars(esc(desc))}</div></div>` : ''}
+      ${desc ? `<div class="intro card"><div class="intro-title">${esc(name)}</div><div class="md">${mdHtml(desc)}</div></div>` : ''}
       ${renderBody(langOptions)}
     </main>`;
   refreshSnippets();

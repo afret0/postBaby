@@ -9,7 +9,8 @@ import 'package:sqlite3/sqlite3.dart' as sqlite;
 Future<File> _seedDb(Directory dir, int userVersion,
     {bool dropFolder = false,
     bool dropExamples = false,
-    bool dropRefresh = false}) async {
+    bool dropRefresh = false,
+    bool dropFolderDocs = false}) async {
   final file = File('${dir.path}/postbaby.sqlite');
   final seed = AppDb(NativeDatabase(file));
   final m = Migrator(seed);
@@ -26,6 +27,9 @@ Future<File> _seedDb(Directory dir, int userVersion,
   }
   if (dropRefresh) {
     raw.execute('ALTER TABLE publishes DROP COLUMN refresh_hours');
+  }
+  if (dropFolderDocs) {
+    raw.execute('ALTER TABLE collections DROP COLUMN folder_docs');
   }
   raw.execute('PRAGMA user_version = $userVersion');
   raw.close();
@@ -92,6 +96,21 @@ void main() {
     final row = await db.publishFor('c1');
     expect(row == null, false);
     expect(row!.refreshHours, 3);
+    await db.close();
+    await dir.delete(recursive: true);
+  });
+
+  test('v6 老库升级补文件夹说明列且存量行默认空对象', () async {
+    final dir = await Directory.systemTemp.createTemp('pb_migration');
+    final file = await _seedDb(dir, 6, dropFolderDocs: true);
+    final raw = sqlite.sqlite3.open(file.path);
+    raw.execute(
+        "INSERT INTO collections (id, workspace_id, name, create_at, update_at) VALUES ('c1','w1','C',1,1)");
+    raw.close();
+    final db = AppDb(NativeDatabase(file));
+    final row = await db.collectionById('c1');
+    expect(row == null, false);
+    expect(row!.folderDocs, '{}');
     await db.close();
     await dir.delete(recursive: true);
   });

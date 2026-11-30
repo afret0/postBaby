@@ -250,6 +250,8 @@ const radiusSm = 8.0;
 const radiusMd = 12.0;
 const radiusLg = 16.0;
 
+const textHeadingLg = 20.0;
+const textHeadingMd = 17.0;
 const textMicro = 10.5;
 const textCaption = 11.0;
 const textSmall = 12.0;

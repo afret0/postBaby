@@ -47,6 +47,11 @@ class AppState extends ChangeNotifier {
   String? requestId;
   String? activeEnvId;
   Request? openRequest;
+  String? docCollectionId;
+  List<String> docFolderPath = const [];
+  String docName = '';
+  String docDescription = '';
+  bool docDirty = false;
   HttpResult? lastResult;
   GrpcResult? lastGrpcResult;
   PreparedRequest? lastPrepared;
@@ -61,8 +66,13 @@ class AppState extends ChangeNotifier {
   String? toast;
 
   Timer? _saveTimer;
+  Timer? _docSaveTimer;
   Timer? _toastTimer;
   bool _initialized = false;
+
+  bool get docOpen => docCollectionId != null;
+
+  bool get docIsFolder => docFolderPath.isNotEmpty;
 
   Future<void> init() async {
     final mode = await db.setting(AppDb.themeModeKey);
@@ -169,6 +179,7 @@ class AppState extends ChangeNotifier {
       collapsedCollections = {};
       collapsedFolders = {};
       requestDirty = false;
+      _clearDoc();
       return;
     }
     collections = await db.collectionsOf(id);
@@ -180,18 +191,24 @@ class AppState extends ChangeNotifier {
     collapsedCollections = {
       for (final collection in collections)
         if (allSettings[
-                '${AppDb.collapsedCollectionKeyPrefix}${collection.id}'] ==
-            'true')
+                '${AppDb.collapsedCollectionKeyPrefix}${collection.id}'] !=
+            'false')
           collection.id,
     };
-    collapsedFolders = {
-      for (final collection in collections)
-        for (final entry in allSettings.entries)
-          if (entry.key.startsWith(
-                  '${AppDb.collapsedFolderKeyPrefix}${collection.id}/') &&
-              entry.value == 'true')
-            entry.key.substring(AppDb.collapsedFolderKeyPrefix.length),
-    };
+    final folders = <String>{};
+    for (final request in requests) {
+      final path = KvEntry.decodeFolderPath(request.folderPath);
+      for (var depth = 1; depth <= path.length; depth++) {
+        final key =
+            '${request.collectionId}/${path.sublist(0, depth).join('/')}';
+        if (allSettings['${AppDb.collapsedFolderKeyPrefix}$key'] != 'false') {
+          folders.add(key);
+        }
+      }
+    }
+    collapsedFolders = folders;
+    developer.log(
+        'done, 折叠状态已加载, 折叠集合: ${collapsedCollections.length}/${collections.length}, 折叠文件夹: ${collapsedFolders.length}');
     environments = await db.environmentsOf(id);
     globals = await db.globalVars();
     headerPresets = HeaderPresets.decode(
@@ -203,7 +220,12 @@ class AppState extends ChangeNotifier {
         : null;
     final rememberedRequest =
         await db.setting('${AppDb.lastRequestKeyPrefix}$id');
-    if (requests.any((r) => r.id == rememberedRequest)) {
+    if (_reloadDocDraft()) {
+      collectionId = docCollectionId;
+      requestId = null;
+      openRequest = null;
+      requestDirty = false;
+    } else if (requests.any((r) => r.id == rememberedRequest)) {
       collectionId =
           requests.firstWhere((r) => r.id == rememberedRequest).collectionId;
       requestId = rememberedRequest;
@@ -233,6 +255,7 @@ class AppState extends ChangeNotifier {
       return;
     }
     await flushPendingSave();
+    _clearDoc();
     workspaceId = id;
     await db.setSetting(AppDb.lastWorkspaceKey, id);
     await _loadWorkspace();
@@ -246,6 +269,7 @@ class AppState extends ChangeNotifier {
       return;
     }
     flushPendingSave();
+    _clearDoc();
     collectionId = target.first.collectionId;
     requestId = id;
     openRequest = target.first;
@@ -304,6 +328,9 @@ class AppState extends ChangeNotifier {
     if ((_saveTimer?.isActive ?? false) || requestDirty) {
       await saveOpenRequestNow();
     }
+    if ((_docSaveTimer?.isActive ?? false) || docDirty) {
+      await saveDocNow();
+    }
   }
 
   Future<void> setAutoSave(bool enabled) async {
@@ -311,13 +338,207 @@ class AppState extends ChangeNotifier {
     await db.setSetting(AppDb.autoSaveKey, enabled ? 'true' : 'false');
     if (enabled) {
       await flushPendingSave();
-    } else if (_saveTimer?.isActive ?? false) {
-      _saveTimer?.cancel();
-      requestDirty = true;
-      developer.log('hit, 关闭自动保存时防抖未落盘, 转为未保存修改, requestId: $requestId');
+    } else {
+      if (_saveTimer?.isActive ?? false) {
+        _saveTimer?.cancel();
+        requestDirty = true;
+        developer.log(
+            'hit, 关闭自动保存时防抖未落盘, 转为未保存修改, requestId: $requestId');
+      }
+      if (_docSaveTimer?.isActive ?? false) {
+        _docSaveTimer?.cancel();
+        docDirty = true;
+        developer.log(
+            'hit, 关闭自动保存时说明防抖未落盘, 转为未保存修改, collectionId: $docCollectionId');
+      }
     }
     notifyListeners();
     developer.log('done, 自动保存开关已切换, autoSave: $enabled');
+  }
+
+  void _clearDoc() {
+    _docSaveTimer?.cancel();
+    docCollectionId = null;
+    docFolderPath = const [];
+    docName = '';
+    docDescription = '';
+    docDirty = false;
+  }
+
+  bool _docFolderExists() {
+    final id = docCollectionId;
+    if (id == null || docFolderPath.isEmpty) {
+      return false;
+    }
+    final prefix = FolderDocs.keyOf(docFolderPath);
+    for (final r in requests) {
+      if (r.collectionId != id) {
+        continue;
+      }
+      final key = FolderDocs.keyOf(KvEntry.decodeFolderPath(r.folderPath));
+      if (key == prefix || key.startsWith('$prefix/')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  String _docDescriptionOf(Collection collection) => docIsFolder
+      ? FolderDocs.decode(collection.folderDocs)[
+              FolderDocs.keyOf(docFolderPath)] ??
+          ''
+      : collection.description;
+
+  bool _reloadDocDraft() {
+    final id = docCollectionId;
+    if (id == null) {
+      return false;
+    }
+    final found = collections.where((c) => c.id == id).toList();
+    if (found.isEmpty || (docIsFolder && !_docFolderExists())) {
+      developer.log(
+          'skip, 说明页目标已不存在已关闭, collectionId: $id, folder: ${FolderDocs.keyOf(docFolderPath)}');
+      _clearDoc();
+      return false;
+    }
+    if (!docDirty) {
+      docName = docIsFolder ? docFolderPath.last : found.first.name;
+      docDescription = _docDescriptionOf(found.first);
+    } else {
+      developer.log(
+          'skip, 说明页有未保存修改不被重载覆盖, collectionId: $id');
+    }
+    return true;
+  }
+
+  Future<void> openDoc(String collectionId,
+      [List<String> folderPath = const []]) async {
+    await flushPendingSave();
+    final row = await db.collectionById(collectionId);
+    if (row == null) {
+      developer.log('skip, 集合不存在无法打开说明页, collectionId: $collectionId');
+      return;
+    }
+    _clearDoc();
+    docCollectionId = collectionId;
+    docFolderPath = List.of(folderPath);
+    if (docIsFolder && !_docFolderExists()) {
+      developer.log(
+          'skip, 文件夹不存在无法打开说明页, collectionId: $collectionId, folder: ${FolderDocs.keyOf(docFolderPath)}');
+      _clearDoc();
+      return;
+    }
+    docName = docIsFolder ? docFolderPath.last : row.name;
+    docDescription = _docDescriptionOf(row);
+    this.collectionId = collectionId;
+    requestId = null;
+    openRequest = null;
+    requestDirty = false;
+    lastResult = null;
+    lastGrpcResult = null;
+    lastPrepared = null;
+    notifyListeners();
+    developer.log(
+        'done, 打开说明编辑页, collectionId: $collectionId, folder: ${FolderDocs.keyOf(docFolderPath)}');
+  }
+
+  void updateDoc({String? name, String? description}) {
+    if (docCollectionId == null) {
+      return;
+    }
+    if (name != null) {
+      docName = name;
+    }
+    if (description != null) {
+      docDescription = description;
+    }
+    _docSaveTimer?.cancel();
+    if (autoSave) {
+      _docSaveTimer = Timer(const Duration(milliseconds: 500), () async {
+        await saveDocNow();
+      });
+    } else {
+      if (!docDirty) {
+        developer.log(
+            'hit, 手动保存模式产生未保存说明修改, collectionId: $docCollectionId');
+      }
+      docDirty = true;
+    }
+    notifyListeners();
+  }
+
+  Future<void> saveDocNow() async {
+    _docSaveTimer?.cancel();
+    final id = docCollectionId;
+    if (id == null) {
+      return;
+    }
+    final path = List<String>.of(docFolderPath);
+    final isFolder = path.isNotEmpty;
+    final nameDraft = docName.trim();
+    final description = docDescription;
+    final found = collections.where((c) => c.id == id).toList();
+    if (found.isEmpty) {
+      developer.log('skip, 集合已删除放弃说明保存, collectionId: $id');
+      _clearDoc();
+      notifyListeners();
+      return;
+    }
+    docDirty = false;
+    var renamed = false;
+    var effectivePath = path;
+    var effectiveName = nameDraft;
+    if (isFolder) {
+      if (nameDraft != path.last) {
+        renamed = await db.renameFolder(id, path, nameDraft);
+        if (renamed) {
+          effectivePath = [...path.sublist(0, path.length - 1), nameDraft];
+        } else {
+          effectiveName = path.last;
+          showToast('文件夹名已存在或含非法字符');
+        }
+      }
+      await db.updateFolderDoc(id, effectivePath, description);
+    } else {
+      effectiveName = nameDraft.isEmpty ? found.first.name : nameDraft;
+      await db.updateCollectionMeta(id, effectiveName, description);
+    }
+    if (docCollectionId == id &&
+        listEquals(docFolderPath, path) &&
+        !docDirty) {
+      docFolderPath = effectivePath;
+      docName = effectiveName;
+    }
+    final ws = workspaceId;
+    if (docCollectionId == id && renamed) {
+      await _loadWorkspace();
+    } else if (ws != null) {
+      collections = await db.collectionsOf(ws);
+      if (renamed) {
+        requests = [
+          for (final collection in collections)
+            ...await db.requestsOf(collection.id),
+        ];
+        final openId = requestId;
+        final current = openId == null
+            ? <Request>[]
+            : requests.where((r) => r.id == openId).toList();
+        if (current.isNotEmpty) {
+          if (requestDirty &&
+              openRequest != null &&
+              openRequest!.id == openId) {
+            openRequest =
+                openRequest!.copyWith(folderPath: current.first.folderPath);
+          } else {
+            openRequest = current.first;
+          }
+        }
+      }
+    }
+    notifyListeners();
+    unawaited(sync.requestSync('collectionDocSaved'));
+    developer.log(
+        'done, 说明已保存, collectionId: $id, folder: ${FolderDocs.keyOf(effectivePath)}, renamed: $renamed, length: ${description.length}');
   }
 
   static const _uuid = Uuid();
@@ -439,7 +660,9 @@ class AppState extends ChangeNotifier {
 
   Future<void> createWorkspace(String name) async {
     final id = await db.createWorkspace(name);
-    await db.createCollection(id, 'New Collection');
+    final colId = await db.createCollection(id, 'New Collection');
+    await db.setSetting(
+        '${AppDb.collapsedCollectionKeyPrefix}$colId', 'false');
     workspaces = await db.workspacesOrdered();
     await selectWorkspace(id);
     unawaited(sync.requestSync('workspaceCreated'));
@@ -469,6 +692,8 @@ class AppState extends ChangeNotifier {
       return;
     }
     final id = await db.createCollection(ws, name);
+    await db.setSetting(
+        '${AppDb.collapsedCollectionKeyPrefix}$id', 'false');
     collections = await db.collectionsOf(ws);
     collectionId = id;
     notifyListeners();
@@ -571,6 +796,9 @@ class AppState extends ChangeNotifier {
       requestId = null;
       openRequest = null;
     }
+    if (docCollectionId == id) {
+      _clearDoc();
+    }
     notifyListeners();
     unawaited(sync.requestSync('collectionDeleted'));
   }
@@ -578,6 +806,11 @@ class AppState extends ChangeNotifier {
   Future<void> createRequest(String collectionId, {String name = 'New Request'}) async {
     await flushPendingSave();
     final id = await db.createRequest(collectionId, name: name);
+    if (collapsedCollections.remove(collectionId)) {
+      await db.setSetting(
+          '${AppDb.collapsedCollectionKeyPrefix}$collectionId', 'false');
+      developer.log('hit, 新建接口自动展开折叠集合, collectionId: $collectionId');
+    }
     final ws = workspaceId;
     if (ws != null) {
       requests = [
@@ -632,6 +865,11 @@ class AppState extends ChangeNotifier {
       openRequest = null;
       requestDirty = false;
       lastResult = null;
+    }
+    if (docOpen && docIsFolder && !_docFolderExists()) {
+      developer.log(
+          'skip, 文件夹随请求删除消失已关闭说明页, folder: ${FolderDocs.keyOf(docFolderPath)}');
+      _clearDoc();
     }
     notifyListeners();
     unawaited(sync.requestSync('requestDeleted'));
@@ -986,7 +1224,8 @@ class AppState extends ChangeNotifier {
       ));
       for (final c in collection.collections) {
         await db.applyRemoteCollection(c.id, c.workspaceId, c.name,
-            c.description, c.sortKey, now, now);
+            c.description, c.sortKey, now, now,
+            folderDocs: c.folderDocs);
       }
       for (final r in collection.requests) {
         await db.applyRemoteRequest(r);

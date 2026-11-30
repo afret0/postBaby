@@ -121,6 +121,25 @@ void main() {
     expect(payload['bodyMode'], 'json');
   });
 
+  test('tree 集合 meta 透传文件夹说明，空说明省略键', () async {
+    final (status, created) =
+        await call('PUT', '/api/manage/requests', body: putBody());
+    expect(status, 200);
+    final (_, tree) = await call('GET', '/api/manage/tree');
+    final colMeta =
+        (tree['collections'] as List).single as Map<String, dynamic>;
+    expect(colMeta.containsKey('folderDocs'), isFalse);
+
+    final colId = colMeta['id'] as String;
+    now += 1000;
+    await db.updateFolderDoc(colId, ['asset-v1'], '资产服务');
+    final (_, tree2) = await call('GET', '/api/manage/tree');
+    final colMeta2 =
+        (tree2['collections'] as List).single as Map<String, dynamic>;
+    expect(FolderDocs.decode(colMeta2['folderDocs'] as String),
+        {'asset-v1': '资产服务'});
+  });
+
   test('同内容重放幂等：不 bump updateAt 不记历史，内容变化才写入', () async {
     final (_, created) =
         await call('PUT', '/api/manage/requests', body: putBody());

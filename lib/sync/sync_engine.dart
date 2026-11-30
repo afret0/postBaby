@@ -382,6 +382,8 @@ class SyncEngine extends ChangeNotifier {
         'workspaceId': c.workspaceId,
         'name': c.name,
         if (c.description.isNotEmpty) 'description': c.description,
+        if (c.folderDocs.isNotEmpty && c.folderDocs != '{}')
+          'folderDocs': c.folderDocs,
         if (c.sortKey != null) 'sortKey': c.sortKey,
         'createAt': c.createAt,
         'updateAt': c.updateAt,
@@ -673,7 +675,8 @@ class SyncEngine extends ChangeNotifier {
             entry.description,
             entry.sortKey,
             entry.createAt,
-            entry.updateAt);
+            entry.updateAt,
+            folderDocs: entry.folderDocs);
         await db.setSyncState(entry.id, AppDb.kindCollection, remoteJson);
         if (localTomb != null) {
           await db.removeTombstone(entry.id);
@@ -704,7 +707,8 @@ class SyncEngine extends ChangeNotifier {
             entry.description,
             entry.sortKey,
             entry.createAt,
-            entry.updateAt);
+            entry.updateAt,
+            folderDocs: entry.folderDocs);
         await db.setSyncState(entry.id, AppDb.kindCollection, remoteJson);
         _stats.changedLocal = true;
         developer.log('done, 集合拉取远端, id: ${entry.id}');
@@ -1387,7 +1391,8 @@ class SyncEngine extends ChangeNotifier {
             entry.description,
             entry.sortKey,
             entry.createAt,
-            entry.updateAt);
+            entry.updateAt,
+            folderDocs: entry.folderDocs);
         await db.setSyncState(entry.id, AppDb.kindCollection, entry.toJson());
       }
       for (final entry in remote.requests.values) {

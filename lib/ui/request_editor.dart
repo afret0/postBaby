@@ -12,6 +12,7 @@ import '../state/app_state.dart';
 import 'grpc_method_dialog.dart';
 import 'header_preset_dialog.dart';
 import 'history_dialog.dart';
+import 'markdown_field.dart';
 import 'theme.dart';
 import 'variables_editor.dart';
 import 'widgets.dart';
@@ -139,7 +140,7 @@ class _RequestEditorState extends State<RequestEditor>
         Expanded(
           child: Padding(
             padding: const EdgeInsets.all(spaceMd),
-            child: _MonoArea(
+            child: PbMonoArea(
               key: ValueKey('grpc:${request.id}'),
               text: config.messageJson,
               hint: '{\n  "field": "value"\n}',
@@ -219,7 +220,7 @@ class _RequestEditorState extends State<RequestEditor>
       child: Row(
         children: [
           Expanded(
-            child: _InlineName(
+            child: PbInlineName(
               key: ValueKey('name:${request.id}'),
               name: request.name,
               onRename: (name) {
@@ -568,7 +569,7 @@ class _RequestEditorState extends State<RequestEditor>
                     )
                   : Padding(
                       padding: const EdgeInsets.all(spaceMd),
-                      child: _MonoArea(
+                      child: PbMonoArea(
                         key: ValueKey('body:${request.id}'),
                         text: request.body,
                         hint: request.bodyMode == 'json'
@@ -587,14 +588,13 @@ class _RequestEditorState extends State<RequestEditor>
   Widget _descriptionTab(Request request) {
     return Padding(
       padding: const EdgeInsets.all(spaceMd),
-      child: _MonoArea(
+      child: PbMarkdownField(
         key: ValueKey('desc:${request.id}'),
         text: request.description,
-        hint: '接口说明（支持 Markdown 文本，导出时随 Postman 集合格式携带）',
+        hint: '接口说明（支持 Markdown，点击编辑；导出时随 Postman 集合格式携带）',
         onChanged: (description) {
           state.updateOpenRequest(request.copyWith(description: description));
         },
-        mono: false,
       ),
     );
   }
@@ -695,17 +695,17 @@ class _PbUrlFieldState extends State<PbUrlField> {
   }
 }
 
-class _InlineName extends StatefulWidget {
-  const _InlineName({super.key, required this.name, required this.onRename});
+class PbInlineName extends StatefulWidget {
+  const PbInlineName({super.key, required this.name, required this.onRename});
 
   final String name;
   final ValueChanged<String> onRename;
 
   @override
-  State<_InlineName> createState() => _InlineNameState();
+  State<PbInlineName> createState() => _InlineNameState();
 }
 
-class _InlineNameState extends State<_InlineName> {
+class _InlineNameState extends State<PbInlineName> {
   bool _editing = false;
   late TextEditingController _controller;
 
@@ -764,25 +764,29 @@ class _InlineNameState extends State<_InlineName> {
   }
 }
 
-class _MonoArea extends StatefulWidget {
-  const _MonoArea({
+class PbMonoArea extends StatefulWidget {
+  const PbMonoArea({
     super.key,
     required this.text,
     required this.hint,
     required this.onChanged,
     this.mono = true,
+    this.autofocus = false,
+    this.onBlur,
   });
 
   final String text;
   final String hint;
   final ValueChanged<String> onChanged;
   final bool mono;
+  final bool autofocus;
+  final VoidCallback? onBlur;
 
   @override
-  State<_MonoArea> createState() => _MonoAreaState();
+  State<PbMonoArea> createState() => _MonoAreaState();
 }
 
-class _MonoAreaState extends State<_MonoArea> {
+class _MonoAreaState extends State<PbMonoArea> {
   late TextEditingController _controller;
   late FocusNode _focus;
 
@@ -791,10 +795,17 @@ class _MonoAreaState extends State<_MonoArea> {
     super.initState();
     _controller = TextEditingController(text: widget.text);
     _focus = FocusNode();
+    _focus.addListener(_onFocusChange);
+  }
+
+  void _onFocusChange() {
+    if (!_focus.hasFocus) {
+      widget.onBlur?.call();
+    }
   }
 
   @override
-  void didUpdateWidget(covariant _MonoArea oldWidget) {
+  void didUpdateWidget(covariant PbMonoArea oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.text != _controller.text && !_focus.hasFocus) {
       _controller.text = widget.text;
@@ -814,6 +825,7 @@ class _MonoAreaState extends State<_MonoArea> {
     return TextField(
       controller: _controller,
       focusNode: _focus,
+      autofocus: widget.autofocus,
       onChanged: widget.onChanged,
       maxLines: null,
       expands: true,
