@@ -11,6 +11,7 @@ import '../data/app_db.dart';
 import '../state/app_state.dart';
 import '../state/bg_state.dart';
 import 'code_snippet.dart';
+import 'collection_docs.dart';
 import 'conflict_dialog.dart';
 import 'env_manager.dart';
 import 'folder_tree.dart';
@@ -138,7 +139,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _wideBody(PbTokens tokens, double maxWidth) {
-    final snippetVisible = state.snippetOpen;
+    final snippetVisible = state.snippetOpen && !state.docOpen;
     final snippetWidth =
         _snippetWidth ?? (maxWidth * 0.30).clamp(240.0, 340.0).toDouble();
     return Row(
@@ -228,6 +229,35 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _narrowBody(PbTokens tokens) {
+    if (_narrowDetail && state.docOpen) {
+      return _paneFill(Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(spaceSm, spaceXs, spaceSm, 0),
+            child: Row(
+              children: [
+                PbIconButton(
+                  icon: Icons.arrow_back,
+                  onPressed: () => setState(() => _narrowDetail = false),
+                ),
+                Expanded(
+                  child: Text(
+                    state.docName,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.ink),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(child: _detail(tokens)),
+        ],
+      ));
+    }
     if (_narrowDetail && state.openRequest != null) {
       return _paneFill(Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -861,8 +891,10 @@ class _HomePageState extends State<HomePage> {
 
   Widget _collectionHeader(Collection collection, int count, bool collapsed,
       PbTokens tokens) {
-    return Material(
-      color: Colors.transparent,
+    final selected =
+        state.docCollectionId == collection.id && !state.docIsFolder;
+    final header = Material(
+      color: selected ? tokens.accentSoft : Colors.transparent,
       borderRadius: BorderRadius.circular(radiusSm + 1),
       child: InkWell(
         mouseCursor: WidgetStateMouseCursor.clickable,
@@ -887,13 +919,33 @@ class _HomePageState extends State<HomePage> {
                     size: 15, color: tokens.inkFaint),
                 const SizedBox(width: spaceSm - 1),
                 Expanded(
-                  child: Text(
-                    collection.name,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: textBody,
-                      fontWeight: FontWeight.w600,
-                      color: tokens.inkMuted,
+                  child: InkWell(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
+                    borderRadius: BorderRadius.circular(radiusSm),
+                    onTap: () async {
+                      if (state.collapsedCollections
+                          .contains(collection.id)) {
+                        await state
+                            .toggleCollectionCollapsed(collection.id);
+                      }
+                      await state.openDoc(collection.id);
+                      if (mounted) {
+                        setState(() => _narrowDetail = true);
+                      }
+                    },
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        collection.name,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: textBody,
+                          fontWeight: FontWeight.w600,
+                          color: selected
+                              ? tokens.accentText
+                              : tokens.inkMuted,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -939,20 +991,45 @@ class _HomePageState extends State<HomePage> {
         ),
       ),
     );
+    if (!selected) {
+      return header;
+    }
+    return Stack(
+      children: [
+        header,
+        Positioned(
+          left: spaceSm,
+          top: 7,
+          bottom: 9,
+          child: IgnorePointer(
+            child: Container(
+              width: 3,
+              decoration: BoxDecoration(
+                color: tokens.accent,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _folderHeader(Collection collection, FolderNode node, bool collapsed,
       PbTokens tokens, int depth) {
     final stateKey = '${collection.id}/${node.key}';
-    return Material(
-      color: Colors.transparent,
+    final selected = state.docCollectionId == collection.id &&
+        FolderDocs.keyOf(state.docFolderPath) == node.key;
+    final indent = _indentOf(depth);
+    final header = Material(
+      color: selected ? tokens.accentSoft : Colors.transparent,
       borderRadius: BorderRadius.circular(radiusSm + 1),
       child: InkWell(
         mouseCursor: WidgetStateMouseCursor.clickable,
         borderRadius: BorderRadius.circular(radiusSm + 1),
         onTap: () => state.toggleFolderCollapsed(stateKey),
         child: Padding(
-          padding: EdgeInsets.only(left: _indentOf(depth), bottom: 2),
+          padding: EdgeInsets.only(left: indent, bottom: 2),
           child: SizedBox(
             height: 30,
             child: Row(
@@ -968,13 +1045,33 @@ class _HomePageState extends State<HomePage> {
                     size: 14, color: tokens.inkFaint),
                 const SizedBox(width: spaceSm - 1),
                 Expanded(
-                  child: Text(
-                    node.name,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: textBody,
-                      fontWeight: FontWeight.w500,
-                      color: tokens.inkMuted,
+                  child: InkWell(
+                    mouseCursor: WidgetStateMouseCursor.clickable,
+                    borderRadius: BorderRadius.circular(radiusSm),
+                    onTap: () async {
+                      if (state.collapsedFolders.contains(stateKey)) {
+                        await state.toggleFolderCollapsed(stateKey);
+                      }
+                      await state.openDoc(collection.id, node.path);
+                      if (mounted) {
+                        setState(() => _narrowDetail = true);
+                      }
+                    },
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        node.name,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: textBody,
+                          fontWeight: selected
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          color: selected
+                              ? tokens.accentText
+                              : tokens.inkMuted,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -995,6 +1092,28 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
       ),
+    );
+    if (!selected) {
+      return header;
+    }
+    return Stack(
+      children: [
+        header,
+        Positioned(
+          left: indent,
+          top: 7,
+          bottom: 9,
+          child: IgnorePointer(
+            child: Container(
+              width: 3,
+              decoration: BoxDecoration(
+                color: tokens.accent,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -1227,6 +1346,19 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _detail(PbTokens tokens, {bool snugRight = false}) {
+    if (state.docOpen) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(
+            spaceXs, spaceXs, snugRight ? spaceSm : spaceMd, spaceMd),
+        child: _panelCard(
+            CollectionDocs(
+              key: ValueKey(
+                  'doc:${state.docCollectionId}:${state.docFolderPath.join('/')}'),
+              state: state,
+            ),
+            tokens),
+      );
+    }
     return Padding(
       padding: EdgeInsets.fromLTRB(
           spaceXs, spaceXs, snugRight ? spaceSm : spaceMd, spaceMd),
@@ -1276,7 +1408,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _panelCard(Widget child, PbTokens tokens) {
-    final opaque = bg?.cardOpaque(state.openRequest != null) ?? true;
+    final opaque =
+        bg?.cardOpaque(state.openRequest != null || state.docOpen) ?? true;
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(

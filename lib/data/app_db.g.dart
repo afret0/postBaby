@@ -405,6 +405,18 @@ class $CollectionsTable extends Collections
     requiredDuringInsert: false,
     defaultValue: const Constant(''),
   );
+  static const VerificationMeta _folderDocsMeta = const VerificationMeta(
+    'folderDocs',
+  );
+  @override
+  late final GeneratedColumn<String> folderDocs = GeneratedColumn<String>(
+    'folder_docs',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
   static const VerificationMeta _sortKeyMeta = const VerificationMeta(
     'sortKey',
   );
@@ -444,6 +456,7 @@ class $CollectionsTable extends Collections
     workspaceId,
     name,
     description,
+    folderDocs,
     sortKey,
     createAt,
     updateAt,
@@ -493,6 +506,12 @@ class $CollectionsTable extends Collections
         ),
       );
     }
+    if (data.containsKey('folder_docs')) {
+      context.handle(
+        _folderDocsMeta,
+        folderDocs.isAcceptableOrUnknown(data['folder_docs']!, _folderDocsMeta),
+      );
+    }
     if (data.containsKey('sort_key')) {
       context.handle(
         _sortKeyMeta,
@@ -540,6 +559,10 @@ class $CollectionsTable extends Collections
         DriftSqlType.string,
         data['${effectivePrefix}description'],
       )!,
+      folderDocs: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}folder_docs'],
+      )!,
       sortKey: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}sort_key'],
@@ -566,6 +589,7 @@ class Collection extends DataClass implements Insertable<Collection> {
   final String workspaceId;
   final String name;
   final String description;
+  final String folderDocs;
   final int? sortKey;
   final int createAt;
   final int updateAt;
@@ -574,6 +598,7 @@ class Collection extends DataClass implements Insertable<Collection> {
     required this.workspaceId,
     required this.name,
     required this.description,
+    required this.folderDocs,
     this.sortKey,
     required this.createAt,
     required this.updateAt,
@@ -585,6 +610,7 @@ class Collection extends DataClass implements Insertable<Collection> {
     map['workspace_id'] = Variable<String>(workspaceId);
     map['name'] = Variable<String>(name);
     map['description'] = Variable<String>(description);
+    map['folder_docs'] = Variable<String>(folderDocs);
     if (!nullToAbsent || sortKey != null) {
       map['sort_key'] = Variable<int>(sortKey);
     }
@@ -599,6 +625,7 @@ class Collection extends DataClass implements Insertable<Collection> {
       workspaceId: Value(workspaceId),
       name: Value(name),
       description: Value(description),
+      folderDocs: Value(folderDocs),
       sortKey: sortKey == null && nullToAbsent
           ? const Value.absent()
           : Value(sortKey),
@@ -617,6 +644,7 @@ class Collection extends DataClass implements Insertable<Collection> {
       workspaceId: serializer.fromJson<String>(json['workspaceId']),
       name: serializer.fromJson<String>(json['name']),
       description: serializer.fromJson<String>(json['description']),
+      folderDocs: serializer.fromJson<String>(json['folderDocs']),
       sortKey: serializer.fromJson<int?>(json['sortKey']),
       createAt: serializer.fromJson<int>(json['createAt']),
       updateAt: serializer.fromJson<int>(json['updateAt']),
@@ -630,6 +658,7 @@ class Collection extends DataClass implements Insertable<Collection> {
       'workspaceId': serializer.toJson<String>(workspaceId),
       'name': serializer.toJson<String>(name),
       'description': serializer.toJson<String>(description),
+      'folderDocs': serializer.toJson<String>(folderDocs),
       'sortKey': serializer.toJson<int?>(sortKey),
       'createAt': serializer.toJson<int>(createAt),
       'updateAt': serializer.toJson<int>(updateAt),
@@ -641,6 +670,7 @@ class Collection extends DataClass implements Insertable<Collection> {
     String? workspaceId,
     String? name,
     String? description,
+    String? folderDocs,
     Value<int?> sortKey = const Value.absent(),
     int? createAt,
     int? updateAt,
@@ -649,6 +679,7 @@ class Collection extends DataClass implements Insertable<Collection> {
     workspaceId: workspaceId ?? this.workspaceId,
     name: name ?? this.name,
     description: description ?? this.description,
+    folderDocs: folderDocs ?? this.folderDocs,
     sortKey: sortKey.present ? sortKey.value : this.sortKey,
     createAt: createAt ?? this.createAt,
     updateAt: updateAt ?? this.updateAt,
@@ -663,6 +694,9 @@ class Collection extends DataClass implements Insertable<Collection> {
       description: data.description.present
           ? data.description.value
           : this.description,
+      folderDocs: data.folderDocs.present
+          ? data.folderDocs.value
+          : this.folderDocs,
       sortKey: data.sortKey.present ? data.sortKey.value : this.sortKey,
       createAt: data.createAt.present ? data.createAt.value : this.createAt,
       updateAt: data.updateAt.present ? data.updateAt.value : this.updateAt,
@@ -676,6 +710,7 @@ class Collection extends DataClass implements Insertable<Collection> {
           ..write('workspaceId: $workspaceId, ')
           ..write('name: $name, ')
           ..write('description: $description, ')
+          ..write('folderDocs: $folderDocs, ')
           ..write('sortKey: $sortKey, ')
           ..write('createAt: $createAt, ')
           ..write('updateAt: $updateAt')
@@ -689,6 +724,7 @@ class Collection extends DataClass implements Insertable<Collection> {
     workspaceId,
     name,
     description,
+    folderDocs,
     sortKey,
     createAt,
     updateAt,
@@ -701,6 +737,7 @@ class Collection extends DataClass implements Insertable<Collection> {
           other.workspaceId == this.workspaceId &&
           other.name == this.name &&
           other.description == this.description &&
+          other.folderDocs == this.folderDocs &&
           other.sortKey == this.sortKey &&
           other.createAt == this.createAt &&
           other.updateAt == this.updateAt);
@@ -711,6 +748,7 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
   final Value<String> workspaceId;
   final Value<String> name;
   final Value<String> description;
+  final Value<String> folderDocs;
   final Value<int?> sortKey;
   final Value<int> createAt;
   final Value<int> updateAt;
@@ -720,6 +758,7 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     this.workspaceId = const Value.absent(),
     this.name = const Value.absent(),
     this.description = const Value.absent(),
+    this.folderDocs = const Value.absent(),
     this.sortKey = const Value.absent(),
     this.createAt = const Value.absent(),
     this.updateAt = const Value.absent(),
@@ -730,6 +769,7 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     required String workspaceId,
     required String name,
     this.description = const Value.absent(),
+    this.folderDocs = const Value.absent(),
     this.sortKey = const Value.absent(),
     required int createAt,
     required int updateAt,
@@ -744,6 +784,7 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     Expression<String>? workspaceId,
     Expression<String>? name,
     Expression<String>? description,
+    Expression<String>? folderDocs,
     Expression<int>? sortKey,
     Expression<int>? createAt,
     Expression<int>? updateAt,
@@ -754,6 +795,7 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
       if (workspaceId != null) 'workspace_id': workspaceId,
       if (name != null) 'name': name,
       if (description != null) 'description': description,
+      if (folderDocs != null) 'folder_docs': folderDocs,
       if (sortKey != null) 'sort_key': sortKey,
       if (createAt != null) 'create_at': createAt,
       if (updateAt != null) 'update_at': updateAt,
@@ -766,6 +808,7 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     Value<String>? workspaceId,
     Value<String>? name,
     Value<String>? description,
+    Value<String>? folderDocs,
     Value<int?>? sortKey,
     Value<int>? createAt,
     Value<int>? updateAt,
@@ -776,6 +819,7 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
       workspaceId: workspaceId ?? this.workspaceId,
       name: name ?? this.name,
       description: description ?? this.description,
+      folderDocs: folderDocs ?? this.folderDocs,
       sortKey: sortKey ?? this.sortKey,
       createAt: createAt ?? this.createAt,
       updateAt: updateAt ?? this.updateAt,
@@ -797,6 +841,9 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     }
     if (description.present) {
       map['description'] = Variable<String>(description.value);
+    }
+    if (folderDocs.present) {
+      map['folder_docs'] = Variable<String>(folderDocs.value);
     }
     if (sortKey.present) {
       map['sort_key'] = Variable<int>(sortKey.value);
@@ -820,6 +867,7 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
           ..write('workspaceId: $workspaceId, ')
           ..write('name: $name, ')
           ..write('description: $description, ')
+          ..write('folderDocs: $folderDocs, ')
           ..write('sortKey: $sortKey, ')
           ..write('createAt: $createAt, ')
           ..write('updateAt: $updateAt, ')
@@ -4580,6 +4628,7 @@ typedef $$CollectionsTableCreateCompanionBuilder =
       required String workspaceId,
       required String name,
       Value<String> description,
+      Value<String> folderDocs,
       Value<int?> sortKey,
       required int createAt,
       required int updateAt,
@@ -4591,6 +4640,7 @@ typedef $$CollectionsTableUpdateCompanionBuilder =
       Value<String> workspaceId,
       Value<String> name,
       Value<String> description,
+      Value<String> folderDocs,
       Value<int?> sortKey,
       Value<int> createAt,
       Value<int> updateAt,
@@ -4623,6 +4673,11 @@ class $$CollectionsTableFilterComposer
 
   ColumnFilters<String> get description => $composableBuilder(
     column: $table.description,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get folderDocs => $composableBuilder(
+    column: $table.folderDocs,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4671,6 +4726,11 @@ class $$CollectionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get folderDocs => $composableBuilder(
+    column: $table.folderDocs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get sortKey => $composableBuilder(
     column: $table.sortKey,
     builder: (column) => ColumnOrderings(column),
@@ -4709,6 +4769,11 @@ class $$CollectionsTableAnnotationComposer
 
   GeneratedColumn<String> get description => $composableBuilder(
     column: $table.description,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get folderDocs => $composableBuilder(
+    column: $table.folderDocs,
     builder: (column) => column,
   );
 
@@ -4754,6 +4819,7 @@ class $$CollectionsTableTableManager
                 Value<String> workspaceId = const Value.absent(),
                 Value<String> name = const Value.absent(),
                 Value<String> description = const Value.absent(),
+                Value<String> folderDocs = const Value.absent(),
                 Value<int?> sortKey = const Value.absent(),
                 Value<int> createAt = const Value.absent(),
                 Value<int> updateAt = const Value.absent(),
@@ -4763,6 +4829,7 @@ class $$CollectionsTableTableManager
                 workspaceId: workspaceId,
                 name: name,
                 description: description,
+                folderDocs: folderDocs,
                 sortKey: sortKey,
                 createAt: createAt,
                 updateAt: updateAt,
@@ -4774,6 +4841,7 @@ class $$CollectionsTableTableManager
                 required String workspaceId,
                 required String name,
                 Value<String> description = const Value.absent(),
+                Value<String> folderDocs = const Value.absent(),
                 Value<int?> sortKey = const Value.absent(),
                 required int createAt,
                 required int updateAt,
@@ -4783,6 +4851,7 @@ class $$CollectionsTableTableManager
                 workspaceId: workspaceId,
                 name: name,
                 description: description,
+                folderDocs: folderDocs,
                 sortKey: sortKey,
                 createAt: createAt,
                 updateAt: updateAt,

@@ -119,6 +119,7 @@ h4.folder-heading, h5.folder-heading, h6.folder-heading { font-size: 13px; font-
 .sec { font-size: 11px; font-weight: 700; letter-spacing: 1px; color: var(--ink-faint); margin: 16px 0 6px; text-transform: uppercase; display: flex; align-items: center; gap: 8px; }
 .sec:first-child { margin-top: 0; }
 .desc { color: var(--ink-muted); white-space: pre-wrap; user-select: text; font-size: 13px; }
+.folder-desc { margin: 0 0 16px; }
 pre.code {
   background: var(--surface-alt); border: 1px solid var(--hairline);
   border-radius: 8px; padding: 12px; overflow-x: auto;
@@ -306,6 +307,17 @@ function kvTable(items, label) {
   const hasDesc = rows.some(i => i.description);
   return `<div class="sec">${label}</div><table><tr><th>Key</th><th>Value</th>${hasDesc ? '<th>说明</th>' : ''}</tr>` +
     rows.map(i => `<tr><td class="k">${vars(esc(i.key))}</td><td class="v">${vars(esc(i.value))}</td>${hasDesc ? `<td class="d">${esc(i.description || '')}</td>` : ''}</tr>`).join('') + '</table>';
+}
+
+function collectFolderDocs(items, path, out) {
+  for (const item of items || []) {
+    if (!Array.isArray(item.item)) continue;
+    const next = [...path, item.name || '未命名分组'];
+    const desc = descText(item.description);
+    if (desc) out[JSON.stringify(next)] = desc;
+    collectFolderDocs(item.item, next, out);
+  }
+  return out;
 }
 
 function flattenRequests(items, path, out) {
@@ -646,6 +658,8 @@ function renderBody(langOptions) {
       if (en.path[i] !== prevPath[i]) {
         const level = Math.min(i + 1, 6);
         heads += `<h${level} class="folder-heading" id="folder-${seq++}">${esc(en.path[i])}</h${level}>`;
+        const folderDesc = (state.folderDocs || {})[JSON.stringify(en.path.slice(0, i + 1))];
+        if (folderDesc) heads += `<div class="folder-desc desc">${vars(esc(folderDesc))}</div>`;
       }
     }
     prevPath = en.path;
@@ -664,6 +678,7 @@ function render(view) {
   const name = view.name || info.name || '接口文档';
   document.title = name + ' · postBaby';
   state.entries = flattenRequests(items, [], []);
+  state.folderDocs = collectFolderDocs(items, [], {});
   state.snipOpen = loadSnipOpen(new Set(state.entries.map(en => en.id)));
   state.lang = currentLang();
   const langOptions = PbSnippets.languages

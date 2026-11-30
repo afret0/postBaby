@@ -132,11 +132,12 @@ class _PbAppState extends State<PbApp> {
   void _saveShortcut() {
     final state = widget.state;
     final request = state.openRequest;
-    if (request == null) {
-      developer.log('skip, Cmd/Ctrl+S 没有打开的请求');
+    if (request == null && !state.docOpen) {
+      developer.log('skip, Cmd/Ctrl+S 没有打开的请求或说明页');
       return;
     }
-    developer.log('hit, Cmd/Ctrl+S 保存, requestId: ${request.id}');
+    developer.log(
+        'hit, Cmd/Ctrl+S 保存, requestId: ${request?.id}, docCollectionId: ${state.docCollectionId}');
     unawaited(state.flushPendingSave());
   }
 

@@ -164,6 +164,8 @@ class ManageServer {
             'workspaceId': c.workspaceId,
             'name': c.name,
             if (c.description.isNotEmpty) 'description': c.description,
+            if (c.folderDocs.isNotEmpty && c.folderDocs != '{}')
+              'folderDocs': c.folderDocs,
             if (c.sortKey != null) 'sortKey': c.sortKey,
             'createAt': c.createAt,
             'updateAt': c.updateAt,

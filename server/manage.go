@@ -29,6 +29,7 @@ type mCollection struct {
 	WorkspaceID string `json:"workspaceId"`
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
+	FolderDocs  string `json:"folderDocs,omitempty"`
 	SortKey     *int64 `json:"sortKey,omitempty"`
 	CreateAt    int64  `json:"createAt"`
 	UpdateAt    int64  `json:"updateAt"`
@@ -231,6 +232,7 @@ func (s *apiServer) handleManageCollection(w http.ResponseWriter, r *http.Reques
 		WorkspaceName string `json:"workspaceName"`
 		Name          string `json:"name"`
 		Description   string `json:"description"`
+		FolderDocs    string `json:"folderDocs"`
 	}
 	if err := readJSON(r, &body, 1<<16); err != nil || body.Name == "" {
 		writeErr(w, http.StatusBadRequest, "name required")
@@ -285,6 +287,7 @@ func (s *apiServer) handleManageCollection(w http.ResponseWriter, r *http.Reques
 			m.Collections[i].WorkspaceID = workspaceID
 			m.Collections[i].Name = body.Name
 			m.Collections[i].Description = body.Description
+			m.Collections[i].FolderDocs = body.FolderDocs
 			m.Collections[i].UpdateAt = now
 			m.Collections[i].DeviceID = "server"
 			m.Collections[i].DeviceName = "manage-api"
@@ -295,7 +298,8 @@ func (s *apiServer) handleManageCollection(w http.ResponseWriter, r *http.Reques
 	if !found {
 		m.Collections = append(m.Collections, mCollection{
 			ID: id, WorkspaceID: workspaceID, Name: body.Name,
-			Description: body.Description, CreateAt: now, UpdateAt: now,
+			Description: body.Description, FolderDocs: body.FolderDocs,
+			CreateAt: now, UpdateAt: now,
 			DeviceID: "server", DeviceName: "manage-api",
 		})
 	}

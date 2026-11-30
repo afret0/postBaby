@@ -12,6 +12,7 @@ void main() {
         workspaceId: 'w1',
         name: 'Demo',
         description: '',
+        folderDocs: '{}',
         sortKey: 0,
         createAt: now,
         updateAt: now);
@@ -140,6 +141,7 @@ void main() {
         workspaceId: 'w1',
         name: 'Demo',
         description: 'desc',
+        folderDocs: '{}',
         sortKey: 0,
         createAt: now,
         updateAt: now,
@@ -192,6 +194,7 @@ void main() {
         workspaceId: 'w1',
         name: 'Grpc',
         description: '',
+        folderDocs: '{}',
         sortKey: 0,
         createAt: now,
         updateAt: now,
@@ -232,9 +235,11 @@ void main() {
         'item': [
           {
             'name': 'internal',
+            'description': '文件夹说明',
             'item': [
               {
                 'name': 'sub',
+                'description': {'content': '对象形式说明', 'type': 'text/plain'},
                 'item': [
                   {
                     'name': 'deep',
@@ -261,6 +266,8 @@ void main() {
       expect(requests.map((r) => r.folderPath).toList(),
           ['["internal","sub"]', '["internal"]', '[]']);
       expect(requests.map((r) => r.sortKey).toList(), [0, 1, 2]);
+      expect(FolderDocs.decode(imported.collections.single.folderDocs),
+          {'internal': '文件夹说明', 'internal/sub': '对象形式说明'});
     });
 
     test('export rebuilds folder tree and roundtrips', () {
@@ -270,6 +277,10 @@ void main() {
         workspaceId: 'w1',
         name: 'Tree',
         description: '',
+        folderDocs: FolderDocs.encode({
+          'internal': '内层说明',
+          'internal/sub': '深层说明',
+        }),
         sortKey: 0,
         createAt: now,
         updateAt: now,
@@ -309,10 +320,17 @@ void main() {
       expect((internalChildren.last as Map)['name'], 'list');
       expect((items.last as Map)['name'], 'ping');
 
+      expect(internal['description'], '内层说明');
+      expect((internalChildren.first as Map)['description'], '深层说明');
+      expect((internalChildren.last as Map).containsKey('description'), false);
+      expect((items.last as Map).containsKey('description'), false);
+
       final imported = PostmanCodec.importCollection(
           jsonDecode(jsonEncode(exported)) as Map<String, dynamic>, now);
       expect(imported!.requests.map((r) => r.folderPath).toList(),
           ['["internal","sub"]', '["internal"]', '[]']);
+      expect(FolderDocs.decode(imported.collections.single.folderDocs),
+          {'internal': '内层说明', 'internal/sub': '深层说明'});
     });
 
     test('environment export import roundtrip', () {

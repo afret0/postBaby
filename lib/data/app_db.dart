@@ -27,6 +27,7 @@ class Collections extends Table {
   TextColumn get workspaceId => text()();
   TextColumn get name => text()();
   TextColumn get description => text().withDefault(const Constant(''))();
+  TextColumn get folderDocs => text().withDefault(const Constant('{}'))();
   IntColumn get sortKey => integer().nullable()();
   IntColumn get createAt => integer()();
   IntColumn get updateAt => integer()();
@@ -214,6 +215,41 @@ class KvEntry {
 
   static String listToJson(List<KvEntry> entries) =>
       jsonEncode(entries.map((e) => e.toJson()).toList());
+}
+
+class FolderDocs {
+  static String keyOf(List<String> path) => path.join('/');
+
+  static Map<String, String> decode(String raw) {
+    if (raw.isEmpty) {
+      return {};
+    }
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } on FormatException {
+      return {};
+    }
+    if (decoded is! Map) {
+      return {};
+    }
+    return {
+      for (final entry in decoded.entries)
+        if ('${entry.key}'.isNotEmpty && entry.value is String)
+          '${entry.key}': entry.value as String,
+    };
+  }
+
+  static String encode(Map<String, String> docs) {
+    final keys = docs.keys.where((k) => k.isNotEmpty).toList()..sort();
+    if (keys.isEmpty) {
+      return '{}';
+    }
+    return jsonEncode({
+      for (final key in keys)
+        if (docs[key]!.isNotEmpty) key: docs[key],
+    });
+  }
 }
 
 class RequestExample {
@@ -493,7 +529,7 @@ class AppDb extends _$AppDb {
       );
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -509,6 +545,9 @@ class AppDb extends _$AppDb {
           }
           if (from < 4 && !await _columnExists('requests', 'examples')) {
             await m.addColumn(requests, requests.examples);
+          }
+          if (from < 7 && !await _columnExists('collections', 'folder_docs')) {
+            await m.addColumn(collections, collections.folderDocs);
           }
           if (!await _columnExists('publishes', 'refresh_hours')) {
             await m.addColumn(publishes, publishes.refreshHours);
@@ -678,11 +717,189 @@ class AppDb extends _$AppDb {
           kindCollection,
           id,
           name,
-          _colContent(existing.id, existing.workspaceId, existing.name,
-              existing.description, existing.sortKey, existing.createAt),
+          _colContent(
+              existing.id,
+              existing.workspaceId,
+              existing.name,
+              existing.description,
+              existing.sortKey,
+              existing.createAt,
+              existing.folderDocs),
           _colContent(id, existing.workspaceId, name, description,
-              existing.sortKey, existing.createAt));
+              existing.sortKey, existing.createAt, existing.folderDocs));
     }
+  }
+
+  Future<void> updateFolderDoc(
+      String collectionId, List<String> path, String description) async {
+    final existing = await collectionById(collectionId);
+    if (existing == null) {
+      developer.log('skip, 集合不存在无法写文件夹说明, collectionId: $collectionId');
+      return;
+    }
+    final docs = FolderDocs.decode(existing.folderDocs);
+    final key = FolderDocs.keyOf(path);
+    if (description.isEmpty) {
+      docs.remove(key);
+    } else {
+      docs[key] = description;
+    }
+    final encoded = FolderDocs.encode(docs);
+    if (encoded == FolderDocs.encode(FolderDocs.decode(existing.folderDocs))) {
+      developer.log('skip, 文件夹说明未变化不写库, collectionId: $collectionId, key: $key');
+      return;
+    }
+    await (update(collections)..where((t) => t.id.equals(collectionId))).write(
+        CollectionsCompanion(
+            folderDocs: Value(encoded), updateAt: Value(clock())));
+    await _recordSave(
+        kindCollection,
+        collectionId,
+        existing.name,
+        _colContent(
+            existing.id,
+            existing.workspaceId,
+            existing.name,
+            existing.description,
+            existing.sortKey,
+            existing.createAt,
+            existing.folderDocs),
+        _colContent(
+            existing.id,
+            existing.workspaceId,
+            existing.name,
+            existing.description,
+            existing.sortKey,
+            existing.createAt,
+            encoded));
+    developer.log(
+        'done, 文件夹说明已保存, collectionId: $collectionId, key: $key, length: ${description.length}');
+  }
+
+  Future<bool> renameFolder(
+      String collectionId, List<String> path, String newName) async {
+    final trimmed = newName.trim();
+    final invalid = trimmed.isEmpty ||
+        trimmed.contains('/') ||
+        trimmed.contains('\r') ||
+        trimmed.contains('\n');
+    if (path.isEmpty || invalid) {
+      developer.log(
+          'skip, 文件夹改名参数非法, collectionId: $collectionId, path: $path, newName: $newName');
+      return false;
+    }
+    final existing = await collectionById(collectionId);
+    if (existing == null) {
+      developer.log(
+          'skip, 集合不存在无法文件夹改名, collectionId: $collectionId');
+      return false;
+    }
+    if (trimmed == path.last) {
+      developer.log('skip, 文件夹新旧名相同不写库, key: ${FolderDocs.keyOf(path)}');
+      return false;
+    }
+    final items = await requestsOf(collectionId);
+    final paths = {
+      for (final r in items)
+        FolderDocs.keyOf(KvEntry.decodeFolderPath(r.folderPath)),
+    };
+    final parentKey = FolderDocs.keyOf(path.sublist(0, path.length - 1));
+    final siblingKeys = <String>{
+      for (final key in paths)
+        if (key.isNotEmpty &&
+            (key.contains('/')
+                    ? key.substring(0, key.lastIndexOf('/'))
+                    : '') ==
+                parentKey)
+          key,
+    };
+    final target = [...path.sublist(0, path.length - 1), trimmed];
+    final targetKey = FolderDocs.keyOf(target);
+    bool clash = siblingKeys.contains(targetKey);
+    if (!clash) {
+      for (final key in paths) {
+        if (key.startsWith('$targetKey/')) {
+          clash = true;
+          break;
+        }
+      }
+    }
+    if (clash) {
+      developer.log(
+          'skip, 目标名与既有文件夹冲突, collectionId: $collectionId, targetKey: $targetKey');
+      return false;
+    }
+    final oldKey = FolderDocs.keyOf(path);
+    var moved = 0;
+    for (final r in items) {
+      final requestPath = KvEntry.decodeFolderPath(r.folderPath);
+      if (requestPath.length < path.length ||
+          FolderDocs.keyOf(requestPath.sublist(0, path.length)) != oldKey) {
+        continue;
+      }
+      final rewritten = [...target, ...requestPath.sublist(path.length)];
+      await saveRequest(
+          r.copyWith(folderPath: jsonEncode(rewritten)));
+      moved++;
+    }
+    final docs = FolderDocs.decode(existing.folderDocs);
+    final migrated = <String, String>{};
+    for (final entry in docs.entries) {
+      if (entry.key == oldKey) {
+        migrated[targetKey] = entry.value;
+      } else if (entry.key.startsWith('$oldKey/')) {
+        migrated['$targetKey${entry.key.substring(oldKey.length)}'] =
+            entry.value;
+      } else {
+        migrated[entry.key] = entry.value;
+      }
+    }
+    final encoded = FolderDocs.encode(migrated);
+    if (moved > 0 || encoded != existing.folderDocs) {
+      await (update(collections)..where((t) => t.id.equals(collectionId)))
+          .write(CollectionsCompanion(
+              folderDocs: Value(encoded), updateAt: Value(clock())));
+      await _recordSave(
+          kindCollection,
+          collectionId,
+          existing.name,
+          _colContent(
+              existing.id,
+              existing.workspaceId,
+              existing.name,
+              existing.description,
+              existing.sortKey,
+              existing.createAt,
+              existing.folderDocs),
+          _colContent(
+              existing.id,
+              existing.workspaceId,
+              existing.name,
+              existing.description,
+              existing.sortKey,
+              existing.createAt,
+              encoded));
+    }
+    final settings = await settingsMap();
+    final prefix = '$collapsedFolderKeyPrefix$collectionId/';
+    for (final entry in settings.entries) {
+      if (!entry.key.startsWith(prefix)) {
+        continue;
+      }
+      final folderKey = entry.key.substring(prefix.length);
+      if (folderKey != oldKey && !folderKey.startsWith('$oldKey/')) {
+        continue;
+      }
+      final migratedKey =
+          '$targetKey${folderKey.substring(oldKey.length)}';
+      await (delete(this.settings)
+            ..where((t) => t.key.equals(entry.key)))
+          .go();
+      await setSetting('$prefix$migratedKey', entry.value);
+    }
+    developer.log(
+        'done, 文件夹改名, collectionId: $collectionId, oldKey: $oldKey, newKey: $targetKey, movedRequests: $moved');
+    return true;
   }
 
   Future<bool> reorderCollection(String id, int target) async {
@@ -714,9 +931,9 @@ class AppDb extends _$AppDb {
           c.id,
           c.name,
           _colContent(c.id, c.workspaceId, c.name, c.description, c.sortKey,
-              c.createAt),
-          _colContent(
-              c.id, c.workspaceId, c.name, c.description, i, c.createAt));
+              c.createAt, c.folderDocs),
+          _colContent(c.id, c.workspaceId, c.name, c.description, i,
+              c.createAt, c.folderDocs));
     }
     developer.log('done, 集合排序, id: $id, index: $index -> $target');
     return true;
@@ -888,7 +1105,7 @@ class AppDb extends _$AppDb {
     if (col != null) {
       await _recordHistory(kindCollection, id, col.name, historyOpDelete,
           _colContent(col.id, col.workspaceId, col.name, col.description,
-              col.sortKey, col.createAt));
+              col.sortKey, col.createAt, col.folderDocs));
     }
     for (final r in await requestsOf(id)) {
       await tombstone(kindRequest, r.id);
@@ -970,12 +1187,14 @@ class AppDb extends _$AppDb {
       {'id': id, 'name': name, 'sortKey': sortKey, 'createAt': createAt};
 
   Map<String, dynamic> _colContent(String id, String workspaceId, String name,
-          String description, int? sortKey, int createAt) =>
+          String description, int? sortKey, int createAt,
+          [String folderDocs = '{}']) =>
       {
         'id': id,
         'workspaceId': workspaceId,
         'name': name,
         'description': description,
+        'folderDocs': folderDocs,
         'sortKey': sortKey,
         'createAt': createAt,
       };
@@ -1160,7 +1379,7 @@ class AppDb extends _$AppDb {
         return r == null
             ? null
             : _colContent(r.id, r.workspaceId, r.name, r.description,
-                r.sortKey, r.createAt);
+                r.sortKey, r.createAt, r.folderDocs);
       case kindRequest:
         final r = await (select(requests)..where((t) => t.id.equals(recordId)))
             .getSingleOrNull();
@@ -1226,6 +1445,7 @@ class AppDb extends _$AppDb {
           workspaceId: Value(content['workspaceId'] as String),
           name: Value(content['name'] as String),
           description: Value(content['description'] as String? ?? ''),
+          folderDocs: Value(content['folderDocs'] as String? ?? '{}'),
           sortKey: Value(content['sortKey'] as int?),
           createAt: Value(content['createAt'] as int),
           updateAt: Value(now),
@@ -1363,7 +1583,8 @@ class AppDb extends _$AppDb {
       String description,
       int? sortKey,
       int createAt,
-      int updateAt) async {
+      int updateAt,
+      {String folderDocs = '{}'}) async {
     final existing =
         await (select(collections)..where((t) => t.id.equals(id)))
             .getSingleOrNull();
@@ -1372,6 +1593,7 @@ class AppDb extends _$AppDb {
       workspaceId: Value(workspaceId),
       name: Value(name),
       description: Value(description),
+      folderDocs: Value(folderDocs),
       sortKey: Value(sortKey),
       createAt: Value(createAt),
       updateAt: Value(updateAt),
@@ -1382,9 +1604,16 @@ class AppDb extends _$AppDb {
         name,
         existing == null
             ? null
-            : _colContent(existing.id, existing.workspaceId, existing.name,
-                existing.description, existing.sortKey, existing.createAt),
-        _colContent(id, workspaceId, name, description, sortKey, createAt));
+            : _colContent(
+                existing.id,
+                existing.workspaceId,
+                existing.name,
+                existing.description,
+                existing.sortKey,
+                existing.createAt,
+                existing.folderDocs),
+        _colContent(id, workspaceId, name, description, sortKey, createAt,
+            folderDocs));
   }
 
   Future<void> applyRemoteRequest(Request row) async {

@@ -29,7 +29,7 @@ void main() {
 
     final header = find
         .ancestor(of: find.text('C'), matching: find.byType(InkWell))
-        .first;
+        .last;
     final rect = tester.getRect(header);
     final count = find.descendant(of: header, matching: find.text('0'));
 

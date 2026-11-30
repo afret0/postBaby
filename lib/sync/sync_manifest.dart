@@ -51,6 +51,7 @@ class RemoteCollection {
     required this.workspaceId,
     required this.name,
     this.description = '',
+    this.folderDocs = '{}',
     this.sortKey,
     required this.createAt,
     required this.updateAt,
@@ -64,6 +65,9 @@ class RemoteCollection {
         workspaceId: json['workspaceId'] as String? ?? '',
         name: json['name'] as String? ?? '',
         description: json['description'] as String? ?? '',
+        folderDocs: json['folderDocs'] is String
+            ? json['folderDocs'] as String
+            : '{}',
         sortKey: json['sortKey'] == null ? null : _asInt(json['sortKey']),
         createAt: _asInt(json['createAt'] ?? 0),
         updateAt: _asInt(json['updateAt'] ?? 0),
@@ -75,6 +79,7 @@ class RemoteCollection {
   final String workspaceId;
   final String name;
   final String description;
+  final String folderDocs;
   final int? sortKey;
   final int createAt;
   final int updateAt;
@@ -86,6 +91,8 @@ class RemoteCollection {
         'workspaceId': workspaceId,
         'name': name,
         if (description.isNotEmpty) 'description': description,
+        if (folderDocs.isNotEmpty && folderDocs != '{}')
+          'folderDocs': folderDocs,
         if (sortKey != null) 'sortKey': sortKey,
         'createAt': createAt,
         'updateAt': updateAt,

@@ -197,6 +197,12 @@ class PostmanCodec {
     );
   }
 
+  static String _descriptionText(dynamic value) => value is String
+      ? value
+      : value is Map
+          ? '${value['content'] ?? ''}'
+          : '';
+
   static void _walkItems(
     List items,
     String collectionId,
@@ -204,6 +210,7 @@ class PostmanCodec {
     List<String> skipped,
     int now, [
     List<String> folderPath = const [],
+    Map<String, String>? folderDocs,
   ]) {
     for (final item in items) {
       if (item is! Map) {
@@ -212,9 +219,14 @@ class PostmanCodec {
       final children = item['item'];
       if (children is List) {
         final path = [...folderPath, '${item['name'] ?? ''}'];
+        final description = _descriptionText(item['description']);
+        if (folderDocs != null && description.isNotEmpty) {
+          folderDocs[FolderDocs.keyOf(path)] = description;
+        }
         developer.log(
-            'hit, Postman 文件夹保留层级, folder: ${path.join('/')}, children: ${children.length}');
-        _walkItems(children, collectionId, requests, skipped, now, path);
+            'hit, Postman 文件夹保留层级, folder: ${path.join('/')}, children: ${children.length}, hasDescription: ${description.isNotEmpty}');
+        _walkItems(
+            children, collectionId, requests, skipped, now, path, folderDocs);
         continue;
       }
       if (item.containsKey('request')) {
@@ -245,7 +257,9 @@ class PostmanCodec {
             : '';
     final requests = <Request>[];
     final skipped = <String>[];
-    _walkItems(json['item'] as List, collectionId, requests, skipped, now);
+    final folderDocs = <String, String>{};
+    _walkItems(json['item'] as List, collectionId, requests, skipped, now,
+        const [], folderDocs);
     final variables = json['variable'];
     final environments = <Environment>[];
     if (variables is List && variables.isNotEmpty) {
@@ -282,6 +296,7 @@ class PostmanCodec {
           workspaceId: workspaceId,
           name: name,
           description: description,
+          folderDocs: FolderDocs.encode(folderDocs),
           sortKey: 0,
           createAt: now,
           updateAt: now,
@@ -411,6 +426,7 @@ class PostmanCodec {
 
     final sorted = [...requests]
       ..sort((a, b) => (a.sortKey ?? 0).compareTo(b.sortKey ?? 0));
+    final folderDocs = FolderDocs.decode(collection.folderDocs);
     final rootItems = <Map<String, dynamic>>[];
     final folderNodes = <String, Map<String, dynamic>>{};
     List<Map<String, dynamic>> itemsFor(List<String> path) {
@@ -422,8 +438,10 @@ class PostmanCodec {
       if (existing != null) {
         return (existing['item'] as List).cast<Map<String, dynamic>>();
       }
+      final description = folderDocs[FolderDocs.keyOf(path)] ?? '';
       final node = <String, dynamic>{
         'name': path.last,
+        if (description.isNotEmpty) 'description': description,
         'item': <Map<String, dynamic>>[],
       };
       folderNodes[key] = node;

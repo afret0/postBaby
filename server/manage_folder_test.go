@@ -179,6 +179,55 @@ func TestManageRequestFolderPathLifecycle(t *testing.T) {
 	}
 }
 
+func TestManageCollectionFolderDocsLifecycle(t *testing.T) {
+	e := newManageTestEnv(t)
+	body := map[string]any{
+		"workspaceName": "guoguo",
+		"name":          "asset",
+		"description":   "集合说明",
+		"folderDocs":    `{"asset-v1":"资产服务"}`,
+	}
+	w := e.do(t, http.MethodPut, "/api/manage/collections", body)
+	if w.Code != http.StatusOK {
+		t.Fatalf("create status = %d body=%s", w.Code, w.Body.String())
+	}
+	m := e.manifest(t)
+	if len(m.Collections) != 1 || m.Collections[0].FolderDocs != `{"asset-v1":"资产服务"}` {
+		t.Fatalf("stored folderDocs wrong: %+v", m.Collections)
+	}
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(raw, []byte(`"folderDocs":"{\"asset-v1\":\"资产服务\"}"`)) {
+		t.Fatalf("manifest missing folderDocs: %s", raw)
+	}
+
+	body["folderDocs"] = `{"asset-v1":"改后"}`
+	if w = e.do(t, http.MethodPut, "/api/manage/collections", body); w.Code != http.StatusOK {
+		t.Fatalf("update status = %d", w.Code)
+	}
+	m = e.manifest(t)
+	if len(m.Collections) != 1 || m.Collections[0].FolderDocs != `{"asset-v1":"改后"}` {
+		t.Fatalf("updated folderDocs wrong: %+v", m.Collections)
+	}
+
+	delete(body, "folderDocs")
+	if w = e.do(t, http.MethodPut, "/api/manage/collections", body); w.Code != http.StatusOK {
+		t.Fatalf("clear status = %d", w.Code)
+	}
+	m = e.manifest(t)
+	if m.Collections[0].FolderDocs != "" {
+		t.Fatalf("omitted folderDocs should clear, got %q", m.Collections[0].FolderDocs)
+	}
+	if raw, err = json.Marshal(m); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(raw, []byte(`"folderDocs"`)) {
+		t.Fatalf("empty folderDocs should be omitted: %s", raw)
+	}
+}
+
 func TestManageRequestFolderPathValidation(t *testing.T) {
 	e := newManageTestEnv(t)
 	cases := []struct {
