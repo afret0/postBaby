@@ -4,15 +4,15 @@
 
 ## 服务端部署（test-ecs）
 
-公网入口 `https://api-doc.kekeyuyin.com` → Caddy 反代 `172.19.0.1:8090` → 容器 `postbaby`（compose 项目 `/opt/postbaby`，镜像 `postbaby:latest`）。数据目录 `/opt/postbaby/data`：`config.json`（0600，含 admin 密码，不入库）+ `postbaby.db`（sqlite WAL）。
+公网入口 `https://api-doc.sample.com` → Caddy 反代 `192.168.1.1:8090` → 容器 `postbaby`（compose 项目 `/opt/postbaby`，镜像 `postbaby:latest`）。数据目录 `/opt/postbaby/data`：`config.json`（0600，含 admin 密码，不入库）+ `postbaby.db`（sqlite WAL）。
 
 本机与 ECS 直连 Docker Hub 都不通，镜像在**本机**构建后经 ssh 导入（不要在 ECS 上 pull 基础镜像）：
 
 ```bash
 cd server && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags='-s -w' -o server .
 docker build --platform linux/amd64 -t postbaby:latest .
-docker save postbaby:latest | gzip -1 | ssh test-ecs.kekeyuyin.com 'gunzip | docker load'
-ssh test-ecs.kekeyuyin.com 'cd /opt/postbaby && docker compose up -d --force-recreate'
+docker save postbaby:latest | gzip -1 | ssh test-ecs.sample.com 'gunzip | docker load'
+ssh test-ecs.sample.com 'cd /opt/postbaby && docker compose up -d --force-recreate'
 ```
 
 - `--platform linux/amd64` 必须带：arm64 mac 的 daemon 默认打 arm64 标，ECS 会告警且起不来。
