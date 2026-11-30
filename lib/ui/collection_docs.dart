@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../data/app_db.dart';
 import '../state/app_state.dart';
 import 'history_dialog.dart';
+import 'markdown_field.dart';
 import 'request_editor.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -47,13 +48,12 @@ class CollectionDocs extends StatelessWidget {
         Expanded(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(spaceMd, spaceXs, spaceMd, spaceMd),
-            child: PbMonoArea(
+            child: PbMarkdownField(
               key: ValueKey('docDesc:$targetKey'),
               text: state.docDescription,
               hint: state.docIsFolder
-                  ? '文件夹说明（发布文档页展示，随同步与 Postman 导出携带）'
-                  : '集合说明（发布文档页展示，随同步与 Postman 导出携带）',
-              mono: false,
+                  ? '文件夹说明（支持 Markdown，点击编辑；发布文档页展示，随同步与 Postman 导出携带）'
+                  : '集合说明（支持 Markdown，点击编辑；发布文档页展示，随同步与 Postman 导出携带）',
               onChanged: (description) {
                 state.updateDoc(description: description);
               },

@@ -117,6 +117,7 @@ func (s *apiServer) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/docs/{id}/unlock", s.handleDocUnlock)
 	mux.HandleFunc("GET /docs/{id}", s.handleDocPage)
 	mux.HandleFunc("GET /assets/docs_snippets.js", s.handleDocsSnippetsJS)
+	mux.HandleFunc("GET /assets/docs_markdown.js", s.handleDocsMarkdownJS)
 	mux.HandleFunc("GET /{$}", s.handleIndex)
 	mux.HandleFunc("GET /logo.png", s.handleLogo)
 }

@@ -12,6 +12,7 @@ import '../state/app_state.dart';
 import 'grpc_method_dialog.dart';
 import 'header_preset_dialog.dart';
 import 'history_dialog.dart';
+import 'markdown_field.dart';
 import 'theme.dart';
 import 'variables_editor.dart';
 import 'widgets.dart';
@@ -587,14 +588,13 @@ class _RequestEditorState extends State<RequestEditor>
   Widget _descriptionTab(Request request) {
     return Padding(
       padding: const EdgeInsets.all(spaceMd),
-      child: PbMonoArea(
+      child: PbMarkdownField(
         key: ValueKey('desc:${request.id}'),
         text: request.description,
-        hint: '接口说明（支持 Markdown 文本，导出时随 Postman 集合格式携带）',
+        hint: '接口说明（支持 Markdown，点击编辑；导出时随 Postman 集合格式携带）',
         onChanged: (description) {
           state.updateOpenRequest(request.copyWith(description: description));
         },
-        mono: false,
       ),
     );
   }
@@ -771,12 +771,16 @@ class PbMonoArea extends StatefulWidget {
     required this.hint,
     required this.onChanged,
     this.mono = true,
+    this.autofocus = false,
+    this.onBlur,
   });
 
   final String text;
   final String hint;
   final ValueChanged<String> onChanged;
   final bool mono;
+  final bool autofocus;
+  final VoidCallback? onBlur;
 
   @override
   State<PbMonoArea> createState() => _MonoAreaState();
@@ -791,6 +795,13 @@ class _MonoAreaState extends State<PbMonoArea> {
     super.initState();
     _controller = TextEditingController(text: widget.text);
     _focus = FocusNode();
+    _focus.addListener(_onFocusChange);
+  }
+
+  void _onFocusChange() {
+    if (!_focus.hasFocus) {
+      widget.onBlur?.call();
+    }
   }
 
   @override
@@ -814,6 +825,7 @@ class _MonoAreaState extends State<PbMonoArea> {
     return TextField(
       controller: _controller,
       focusNode: _focus,
+      autofocus: widget.autofocus,
       onChanged: widget.onChanged,
       maxLines: null,
       expands: true,

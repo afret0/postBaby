@@ -7,6 +7,7 @@ import 'package:postbaby/publish/docs_preview.dart';
 void main() {
   final template = File('server/web/docs.html').readAsStringSync();
   final snippetsJs = File('server/web/docs_snippets.js').readAsStringSync();
+  final markdownJs = File('server/web/docs_markdown.js').readAsStringSync();
   const logoDataUri = 'data:image/png;base64,aGVsbG8=';
 
   Map<String, dynamic> viewOf({String description = ''}) => {
@@ -35,6 +36,7 @@ void main() {
   String build({Map<String, dynamic>? view}) => DocsPreview.buildOfflineHtml(
         template: template,
         snippetsJs: snippetsJs,
+        markdownJs: markdownJs,
         logoDataUri: logoDataUri,
         view: view ?? viewOf(),
       );
@@ -42,7 +44,9 @@ void main() {
   test('离线预览内联全部依赖且不再请求服务端', () {
     final html = build();
     expect(html.contains('src="/assets/docs_snippets.js"'), isFalse);
+    expect(html.contains('src="/assets/docs_markdown.js"'), isFalse);
     expect(html.contains('PbSnippets'), isTrue);
+    expect(html.contains('marked v'), isTrue);
     expect(html.contains('src="/logo.png"'), isFalse);
     expect(html.contains('src="$logoDataUri"'), isTrue);
     expect(html.contains('await fetch('), isFalse);
@@ -73,6 +77,7 @@ void main() {
         template: template.replaceFirst(
             '<script src="/assets/docs_snippets.js"></script>', ''),
         snippetsJs: snippetsJs,
+        markdownJs: markdownJs,
         logoDataUri: logoDataUri,
         view: viewOf(),
       ),

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:postbaby/data/app_db.dart';
 import 'package:postbaby/main.dart';
@@ -343,6 +344,38 @@ void main() {
       await tester.pumpAndSettle();
       expect(state.docOpen, isFalse);
       expect(find.byType(CollectionDocs), findsNothing);
+    });
+
+    testWidgets('说明区平时渲染 Markdown, 点击编辑失焦回渲染并落库', (tester) async {
+      await tester.runAsync(() async {
+        await db.updateCollectionMeta(colId, 'Docs', '# 技能说明\n\n正文');
+        await state.refreshAfterSync();
+      });
+      await pumpApp(tester);
+      await tester.tap(find.text('Docs').first);
+      await tester.pumpAndSettle();
+      expect(state.docOpen, isTrue);
+      expect(find.byType(MarkdownBody), findsOneWidget);
+      expect(find.text('技能说明'), findsOneWidget);
+      final descField = find.descendant(
+          of: find.byType(CollectionDocs), matching: find.byType(TextField));
+      expect(descField, findsNothing);
+
+      await tester.tap(find.text('技能说明'));
+      await tester.pumpAndSettle();
+      expect(descField, findsOneWidget);
+      await tester.enterText(descField, '# 新技能说明');
+      await tester.pumpAndSettle();
+
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+      expect(find.byType(MarkdownBody), findsOneWidget);
+      expect(find.text('新技能说明'), findsOneWidget);
+
+      await tester.runAsync(() async {
+        await state.flushPendingSave();
+        expect((await db.collectionById(colId))!.description, '# 新技能说明');
+      });
     });
   });
 }
