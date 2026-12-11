@@ -16,6 +16,7 @@ import 'sync/sync_engine.dart';
 import 'ui/home_page.dart';
 import 'ui/settings_dialog.dart';
 import 'ui/theme.dart';
+import 'update/update_checker.dart';
 import 'update/update_flow.dart';
 
 final GlobalKey<NavigatorState> pbNavigatorKey = GlobalKey<NavigatorState>();
@@ -41,7 +42,6 @@ Future<void> main() async {
   developer.log('done, postBaby 启动完成');
   runApp(PbApp(state: state, bg: bg));
   unawaited(clearSelfQuarantine());
-  unawaited(checkUpdateSilently(db));
 }
 
 bool isDesktopPlatform() {
@@ -56,10 +56,17 @@ bool isDesktopPlatform() {
 }
 
 class PbApp extends StatefulWidget {
-  const PbApp({super.key, required this.state, this.bg});
+  const PbApp(
+      {super.key,
+      required this.state,
+      this.bg,
+      this.updateFetcher,
+      this.updateCheckInterval = const Duration(minutes: 30)});
 
   final AppState state;
   final BgState? bg;
+  final Future<UpdateRelease?> Function()? updateFetcher;
+  final Duration updateCheckInterval;
 
   @override
   State<PbApp> createState() => _PbAppState();
@@ -68,6 +75,7 @@ class PbApp extends StatefulWidget {
 class _PbAppState extends State<PbApp> {
   final FocusNode _shortcutFocus = FocusNode(debugLabel: 'settingsShortcut');
   late final AppLifecycleListener _lifecycle;
+  UpdateCheckLoop? _updateLoop;
 
   @override
   void initState() {
@@ -82,6 +90,18 @@ class _PbAppState extends State<PbApp> {
     widget.state.addListener(_onChanged);
     widget.state.sync.addListener(_onChanged);
     widget.bg?.addListener(_onChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = pbNavigatorKey.currentContext;
+      if (!mounted || ctx == null || !ctx.mounted) return;
+      unawaited(checkUpdateSilently(widget.state.db, ctx,
+          fetcher: widget.updateFetcher));
+    });
+    _updateLoop = UpdateCheckLoop(
+      db: widget.state.db,
+      contextOf: () => pbNavigatorKey.currentContext,
+      fetcher: widget.updateFetcher,
+      interval: widget.updateCheckInterval,
+    )..start();
   }
 
   void _onChanged() {
@@ -92,6 +112,7 @@ class _PbAppState extends State<PbApp> {
 
   @override
   void dispose() {
+    _updateLoop?.dispose();
     widget.state.removeListener(_onChanged);
     widget.state.sync.removeListener(_onChanged);
     widget.bg?.removeListener(_onChanged);

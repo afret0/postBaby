@@ -4,6 +4,7 @@ import 'dart:developer' as developer;
 import 'package:http/http.dart' as http;
 
 const updateSkippedVersionKey = 'updateSkippedVersion';
+const updatePromptedVersionKey = 'updatePromptedVersion';
 const updateRepoApiLatest =
     'https://api.github.com/repos/afret0/postBaby/releases/latest';
 const updateRepoReleasePage =
