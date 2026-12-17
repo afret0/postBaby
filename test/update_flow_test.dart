@@ -32,6 +32,7 @@ void main() {
     final silent = SilentUpdateDownload(
       installSupported: true,
       existingCheck: (name, size) async => null,
+      mirrorResolve: (version, a) async => null,
       downloader: (url, name,
           {required onProgress, required isCancelled}) async {
         calls++;
@@ -53,6 +54,7 @@ void main() {
     final silent = SilentUpdateDownload(
       installSupported: true,
       existingCheck: (name, size) async => '/cached/$name',
+      mirrorResolve: (version, a) async => null,
       downloader: (url, name,
           {required onProgress, required isCancelled}) async {
         calls++;
@@ -71,6 +73,7 @@ void main() {
     final silent = SilentUpdateDownload(
       installSupported: true,
       existingCheck: (name, size) async => null,
+      mirrorResolve: (version, a) async => null,
       downloader: (url, name,
           {required onProgress, required isCancelled}) async {
         if (fail) throw const HttpException('boom');
@@ -93,6 +96,7 @@ void main() {
     final silent = SilentUpdateDownload(
       installSupported: true,
       existingCheck: (name, size) async => null,
+      mirrorResolve: (version, a) async => null,
       downloader: (url, name,
           {required onProgress, required isCancelled}) {
         onProgress(4, 10);
@@ -116,6 +120,7 @@ void main() {
     final silent = SilentUpdateDownload(
       installSupported: true,
       existingCheck: (name, size) async => null,
+      mirrorResolve: (version, a) async => null,
       downloader: (url, name,
           {required onProgress, required isCancelled}) =>
           gate.future,
@@ -142,6 +147,7 @@ void main() {
     final silent = SilentUpdateDownload(
       installSupported: true,
       existingCheck: (name, size) async => '/cached/$name',
+      mirrorResolve: (version, a) async => null,
       deletePackage: (name) async => deleted.add(name),
       downloader: (url, name,
               {required onProgress, required isCancelled}) async =>
@@ -283,6 +289,7 @@ void main() {
       final m = SilentUpdateDownload(
         installSupported: installSupported,
         existingCheck: existingCheck ?? (n, s) async => null,
+        mirrorResolve: (version, a) async => null,
         deletePackage: (n) async => deleted?.add(n),
         downloader: (url, name,
             {required onProgress, required isCancelled}) {
