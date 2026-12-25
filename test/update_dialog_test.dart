@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:postbaby/data/app_db.dart';
 import 'package:postbaby/ui/theme.dart';
 import 'package:postbaby/ui/update_dialog.dart';
+import 'package:postbaby/update/update_apply.dart';
 import 'package:postbaby/update/update_checker.dart';
 import 'package:postbaby/update/update_download.dart';
 
@@ -121,6 +122,34 @@ void main() {
     expect(find.text('发现新版本 v9.9.9'), findsNothing);
     expect(manager.downloading, isTrue);
     expect(await db.setting(updateSkippedVersionKey), isEmpty);
+  });
+
+  testWidgets('替换被系统拒绝时提示 App 管理授权并可重试', (tester) async {
+    final manager = SilentUpdateDownload(
+      installSupported: true,
+      existingCheck: (n, s) async => null,
+      mirrorResolve: (version, a) async => null,
+      downloader: (url, name,
+              {required onProgress, required isCancelled}) async =>
+          '/tmp/fake.dmg',
+    );
+    SilentUpdateDownload.instance = manager;
+    UpdateDialog.installOverride = (path) async => throw const UpdateReplaceException(
+        '「mv」exit 1: Operation not permitted');
+    addTearDown(() {
+      SilentUpdateDownload.instance = SilentUpdateDownload();
+      UpdateDialog.installOverride = null;
+    });
+    manager.ensureStarted(release);
+    await manager.waitReady();
+    await tester.pumpWidget(wrap(UpdateDialog(db: db, release: release)));
+    await tester.pump();
+    await tester.tap(find.text('立即更新'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('替换应用被系统拒绝'), findsOneWidget);
+    expect(find.textContaining('App 管理'), findsOneWidget);
+    expect(find.text('发现新版本 v9.9.9'), findsOneWidget);
+    expect(find.text('立即更新'), findsOneWidget);
   });
 
   testWidgets('无当前平台资产时回退打开下载页', (tester) async {

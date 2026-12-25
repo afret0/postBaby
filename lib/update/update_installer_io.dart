@@ -33,7 +33,8 @@ Future<void> deleteDownloadedPackage(String fileName) async {
 
 Future<String> downloadUpdate(String url, String fileName,
     {required void Function(int received, int total) onProgress,
-    required bool Function() isCancelled}) async {
+    required bool Function() isCancelled,
+    Duration idleTimeout = const Duration(seconds: 30)}) async {
   final dir = await getTemporaryDirectory();
   final file = File('${dir.path}/$fileName');
   if (file.existsSync()) file.deleteSync();
@@ -49,7 +50,9 @@ Future<String> downloadUpdate(String url, String fileName,
     final total = res.contentLength ?? 0;
     var received = 0;
     sink = file.openWrite();
-    await for (final chunk in res.stream) {
+    await for (final chunk in res.stream.timeout(idleTimeout,
+        onTimeout: (eventSink) => eventSink.addError(HttpException(
+            '下载停滞, ${idleTimeout.inSeconds}s 未收到数据')))) {
       if (isCancelled()) {
         throw const HttpException('下载已取消');
       }
@@ -101,18 +104,53 @@ Future<String> _installMac(String dmgPath) async {
     }
     await Process.run('hdiutil', ['detach', mount]);
     await clearQuarantine('${staging.path}/postbaby.app');
+    final swap = macInstallSwapPaths(
+        target: target,
+        stagingPath: staging.path,
+        suffix: '${DateTime.now().millisecondsSinceEpoch}');
+    final fail = await runMacInstallSwap(swap);
+    if (fail != null) {
+      developer.log('fail, 应用内替换失败, target: $target, err: $fail');
+      throw UpdateReplaceException(fail);
+    }
     final script = File('${staging.path}/install.sh');
     script.writeAsStringSync(macInstallScript(
-        pid: pid, stagingDir: staging.path, targetApp: target));
+        pid: pid, stagingPath: staging.path, target: target));
     await Process.start('/bin/sh', [script.path],
         mode: ProcessStartMode.detached);
-    developer.log('done, mac 更新脚本已派出退出后替换并重启, target: $target');
+    developer.log('done, mac 应用已替换待重启, target: $target');
     exit(0);
   } catch (err) {
     await Process.run('hdiutil', ['detach', mount]);
     staging.deleteSync(recursive: true);
     rethrow;
   }
+}
+
+Future<String?> runMacInstallSwap(MacInstallSwap swap,
+    {QuarantineRunner run = Process.run}) async {
+  for (final cmd in swap.commands) {
+    final res = await run(cmd.first, cmd.sublist(1));
+    if (res.exitCode == 0) continue;
+    final detail = '「${cmd.first}」exit ${res.exitCode}: ${res.stderr}'.trim();
+    if (Directory(swap.retired).existsSync() &&
+        !Directory(swap.target).existsSync()) {
+      final back = await run('mv', [swap.retired, swap.target]);
+      if (back.exitCode != 0) {
+        developer.log(
+            'fail, 回滚旧包失败, target: ${swap.target}, retired: ${swap.retired}, err: ${back.stderr}');
+      }
+    }
+    if (Directory(swap.incoming).existsSync()) {
+      final clean = await run('rm', ['-rf', swap.incoming]);
+      if (clean.exitCode != 0) {
+        developer.log(
+            'fail, 清理半成品新包失败, incoming: ${swap.incoming}, err: ${clean.stderr}');
+      }
+    }
+    return detail;
+  }
+  return null;
 }
 
 Future<String> _installWindows(String zipPath) async {

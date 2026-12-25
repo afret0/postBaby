@@ -163,21 +163,23 @@ void main() {
     expect(silent.readyPath, isNull);
   });
 
-  test('mac 安装脚本等 pid 退出后覆盖并重启新版', () {
+  test('mac 重启脚本只等退出后 open 并清理, 替换不在脚本里', () {
     final script = macInstallScript(
-        pid: 4321, stagingDir: '/tmp/stage', targetApp: '/Applications/postbaby.app');
+        pid: 4321,
+        stagingPath: '/tmp/stage',
+        target: '/Applications/postbaby.app');
     expect(script, startsWith('#!/bin/sh\n'));
     expect(script, contains('while kill -0 4321 2>/dev/null; do sleep 0.3; done'));
-    expect(script.indexOf('rm -rf "/Applications/postbaby.app"'),
-        lessThan(script.indexOf('cp -R "/tmp/stage/postbaby.app"')));
-    expect(script, contains('xattr -dr com.apple.quarantine "/Applications/postbaby.app"'));
-    expect(script.indexOf('xattr -dr'),
-        greaterThan(script.indexOf('cp -R "/tmp/stage/postbaby.app"')));
-    expect(script.indexOf('xattr -dr'),
-        lessThan(script.indexOf('open "/Applications/postbaby.app"')));
-    expect(script.indexOf('cp -R "/tmp/stage/postbaby.app"'),
-        lessThan(script.indexOf('open "/Applications/postbaby.app"')));
+    expect(script, contains('open "/Applications/postbaby.app"'));
     expect(script, contains('rm -rf "/tmp/stage"'));
+    expect(script.indexOf('while kill -0 4321'),
+        lessThan(script.indexOf('open "/Applications/postbaby.app"')));
+    expect(script.indexOf('open "/Applications/postbaby.app"'),
+        lessThan(script.indexOf('rm -rf "/tmp/stage"')));
+    expect(script, isNot(contains('rm -rf /Applications')));
+    expect(script, isNot(contains('rm -rf "/Applications')));
+    expect(script, isNot(contains('cp -R')));
+    expect(script, isNot(contains('xattr')));
   });
 
   test('windows 安装脚本等进程退出后 robocopy 并重启新版', () {

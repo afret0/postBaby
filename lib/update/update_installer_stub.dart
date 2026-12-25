@@ -10,7 +10,8 @@ Future<void> deleteDownloadedPackage(String fileName) async {}
 
 Future<String> downloadUpdate(String url, String fileName,
     {required void Function(int received, int total) onProgress,
-    required bool Function() isCancelled}) async {
+    required bool Function() isCancelled,
+    Duration idleTimeout = const Duration(seconds: 30)}) async {
   throw UnsupportedError('当前平台不支持下载更新');
 }
 
