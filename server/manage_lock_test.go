@@ -46,12 +46,15 @@ func TestManageConcurrentRequestsKeepAll(t *testing.T) {
 	}
 	wg.Wait()
 
-	f, err := st.getFile(ctx, "u1", "manifest.json")
-	if err != nil {
-		t.Fatal(err)
+	r := httptest.NewRequest(http.MethodGet, "/api/manage/tree", nil)
+	r.Header.Set("Authorization", "Bearer tok")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, r)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("tree status = %d body=%s", rec.Code, rec.Body.String())
 	}
 	var m mManifest
-	if err := json.Unmarshal(f.Content, &m); err != nil {
+	if err := json.Unmarshal(rec.Body.Bytes(), &m); err != nil {
 		t.Fatal(err)
 	}
 	if len(m.Requests) != 12 {

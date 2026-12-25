@@ -157,7 +157,7 @@ func (s *apiServer) handleManageRequest(w http.ResponseWriter, r *http.Request) 
 	}
 	if existing != nil && existing.CollectionID == collectionID && existing.Name == body.Name &&
 		existing.Method == method && existing.URL == body.URL && canonicalFolderPath(existing.FolderPath) == folderPath {
-		if f, err := s.st.getFile(r.Context(), s.currentUser(r).ID, "requests/"+id+".json"); err == nil && samePayloadJSON(f.Content, payloadRaw) {
+		if stored, ok := m.Payloads[id]; ok && samePayloadJSON(stored, payloadRaw) {
 			slog.Info("skip, manage API 内容未变化不写入", "id", id, "name", body.Name)
 			writeJSON(w, http.StatusOK, map[string]any{"id": id, "collectionId": collectionID, "created": false, "unchanged": true})
 			return
@@ -184,14 +184,10 @@ func (s *apiServer) handleManageRequest(w http.ResponseWriter, r *http.Request) 
 		})
 	}
 	m.dropTombstone(id)
-	if err := s.st.putFile(r.Context(), syncFile{
-		UserID: s.currentUser(r).ID, Path: "requests/" + id + ".json",
-		Content: payloadRaw, Etag: etagOf(payloadRaw), UpdateAt: now,
-	}); err != nil {
-		slog.Error("fail, 请求 payload 写入失败", "id", id, "err", err)
-		writeErr(w, http.StatusInternalServerError, "save payload failed")
-		return
+	if m.Payloads == nil {
+		m.Payloads = map[string]json.RawMessage{}
 	}
+	m.Payloads[id] = payloadRaw
 	if err := s.saveManifest(r, m); err != nil {
 		slog.Error("fail, 请求元数据保存失败", "id", id, "err", err)
 		writeErr(w, http.StatusInternalServerError, "save failed")
@@ -255,12 +251,31 @@ func samePayloadJSON(stored, desired []byte) bool {
 }
 
 func (s *apiServer) handleManageRequestGet(w http.ResponseWriter, r *http.Request) {
-	path := "requests/" + r.PathValue("id") + ".json"
-	if !validSyncPath(path) {
+	id := r.PathValue("id")
+	if id == "" || !validDeviceID(id) {
 		writeErr(w, http.StatusBadRequest, "invalid id")
 		return
 	}
-	s.serveSyncFile(w, r, path)
+	m, err := s.loadManifest(r)
+	if err != nil {
+		slog.Error("fail, 请求 payload 读取失败", "id", id, "err", err)
+		writeErr(w, http.StatusInternalServerError, "read failed")
+		return
+	}
+	payload, ok := m.Payloads[id]
+	if !ok {
+		writeErr(w, http.StatusNotFound, "not found")
+		return
+	}
+	etag := etagOf(payload)
+	if match := r.Header.Get("If-None-Match"); match != "" && match == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(payload)
 }
 
 func (s *apiServer) handleManageDelete(w http.ResponseWriter, r *http.Request) {
@@ -341,9 +356,7 @@ func (s *apiServer) handleManageDelete(w http.ResponseWriter, r *http.Request) {
 		if removeIDs[req.ID] || (body.Kind == "collection" && req.CollectionID == body.ID) {
 			removeIDs[req.ID] = true
 			kindByID[req.ID] = "request"
-			if err := s.st.deleteFile(r.Context(), s.currentUser(r).ID, "requests/"+req.ID+".json"); err != nil {
-				slog.Error("fail, 删除请求 payload 失败", "id", req.ID, "err", err)
-			}
+			delete(m.Payloads, req.ID)
 			continue
 		}
 		keptReqs = append(keptReqs, req)
@@ -381,12 +394,13 @@ func (s *apiServer) handleManageDelete(w http.ResponseWriter, r *http.Request) {
 		for i := range m.Tombstones {
 			if m.Tombstones[i].ID == id {
 				m.Tombstones[i].DeletedAt = now
+				m.Tombstones[i].DeviceID = "server"
 				replaced = true
 				break
 			}
 		}
 		if !replaced {
-			m.Tombstones = append(m.Tombstones, mTombstone{ID: id, Kind: kind, DeletedAt: now})
+			m.Tombstones = append(m.Tombstones, mTombstone{ID: id, Kind: kind, DeletedAt: now, DeviceID: "server"})
 		}
 	}
 	if err := s.saveManifest(r, m); err != nil {

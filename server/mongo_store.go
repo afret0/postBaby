@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"go.mongodb.org/mongo-driver/bson"
@@ -206,6 +207,28 @@ func (s *mongoStore) listFiles(ctx context.Context, userID string) ([]syncFile, 
 	var out []syncFile
 	if err := cursor.All(ctx, &out); err != nil {
 		return nil, err
+	}
+	return out, nil
+}
+
+func (s *mongoStore) listFilePaths(ctx context.Context, userID, prefix string) ([]string, error) {
+	cursor, err := s.db.Collection("sync_files").Find(ctx,
+		bson.M{"userId": userID},
+		options.Find().SetProjection(bson.M{"path": 1}).SetSort(bson.M{"path": 1}))
+	if err != nil {
+		return nil, err
+	}
+	var rows []struct {
+		Path string `bson:"path"`
+	}
+	if err := cursor.All(ctx, &rows); err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, row := range rows {
+		if strings.HasPrefix(row.Path, prefix) {
+			out = append(out, row.Path)
+		}
 	}
 	return out, nil
 }

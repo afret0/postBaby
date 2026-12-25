@@ -60,8 +60,26 @@ class $WorkspacesTable extends Workspaces
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _syncModifiedAtMeta = const VerificationMeta(
+    'syncModifiedAt',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, name, sortKey, createAt, updateAt];
+  late final GeneratedColumn<int> syncModifiedAt = GeneratedColumn<int>(
+    'sync_modified_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    sortKey,
+    createAt,
+    updateAt,
+    syncModifiedAt,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -109,6 +127,15 @@ class $WorkspacesTable extends Workspaces
     } else if (isInserting) {
       context.missing(_updateAtMeta);
     }
+    if (data.containsKey('sync_modified_at')) {
+      context.handle(
+        _syncModifiedAtMeta,
+        syncModifiedAt.isAcceptableOrUnknown(
+          data['sync_modified_at']!,
+          _syncModifiedAtMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -138,6 +165,10 @@ class $WorkspacesTable extends Workspaces
         DriftSqlType.int,
         data['${effectivePrefix}update_at'],
       )!,
+      syncModifiedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sync_modified_at'],
+      ),
     );
   }
 
@@ -153,12 +184,14 @@ class Workspace extends DataClass implements Insertable<Workspace> {
   final int? sortKey;
   final int createAt;
   final int updateAt;
+  final int? syncModifiedAt;
   const Workspace({
     required this.id,
     required this.name,
     this.sortKey,
     required this.createAt,
     required this.updateAt,
+    this.syncModifiedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -170,6 +203,9 @@ class Workspace extends DataClass implements Insertable<Workspace> {
     }
     map['create_at'] = Variable<int>(createAt);
     map['update_at'] = Variable<int>(updateAt);
+    if (!nullToAbsent || syncModifiedAt != null) {
+      map['sync_modified_at'] = Variable<int>(syncModifiedAt);
+    }
     return map;
   }
 
@@ -182,6 +218,9 @@ class Workspace extends DataClass implements Insertable<Workspace> {
           : Value(sortKey),
       createAt: Value(createAt),
       updateAt: Value(updateAt),
+      syncModifiedAt: syncModifiedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncModifiedAt),
     );
   }
 
@@ -196,6 +235,7 @@ class Workspace extends DataClass implements Insertable<Workspace> {
       sortKey: serializer.fromJson<int?>(json['sortKey']),
       createAt: serializer.fromJson<int>(json['createAt']),
       updateAt: serializer.fromJson<int>(json['updateAt']),
+      syncModifiedAt: serializer.fromJson<int?>(json['syncModifiedAt']),
     );
   }
   @override
@@ -207,6 +247,7 @@ class Workspace extends DataClass implements Insertable<Workspace> {
       'sortKey': serializer.toJson<int?>(sortKey),
       'createAt': serializer.toJson<int>(createAt),
       'updateAt': serializer.toJson<int>(updateAt),
+      'syncModifiedAt': serializer.toJson<int?>(syncModifiedAt),
     };
   }
 
@@ -216,12 +257,16 @@ class Workspace extends DataClass implements Insertable<Workspace> {
     Value<int?> sortKey = const Value.absent(),
     int? createAt,
     int? updateAt,
+    Value<int?> syncModifiedAt = const Value.absent(),
   }) => Workspace(
     id: id ?? this.id,
     name: name ?? this.name,
     sortKey: sortKey.present ? sortKey.value : this.sortKey,
     createAt: createAt ?? this.createAt,
     updateAt: updateAt ?? this.updateAt,
+    syncModifiedAt: syncModifiedAt.present
+        ? syncModifiedAt.value
+        : this.syncModifiedAt,
   );
   Workspace copyWithCompanion(WorkspacesCompanion data) {
     return Workspace(
@@ -230,6 +275,9 @@ class Workspace extends DataClass implements Insertable<Workspace> {
       sortKey: data.sortKey.present ? data.sortKey.value : this.sortKey,
       createAt: data.createAt.present ? data.createAt.value : this.createAt,
       updateAt: data.updateAt.present ? data.updateAt.value : this.updateAt,
+      syncModifiedAt: data.syncModifiedAt.present
+          ? data.syncModifiedAt.value
+          : this.syncModifiedAt,
     );
   }
 
@@ -240,13 +288,15 @@ class Workspace extends DataClass implements Insertable<Workspace> {
           ..write('name: $name, ')
           ..write('sortKey: $sortKey, ')
           ..write('createAt: $createAt, ')
-          ..write('updateAt: $updateAt')
+          ..write('updateAt: $updateAt, ')
+          ..write('syncModifiedAt: $syncModifiedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, name, sortKey, createAt, updateAt);
+  int get hashCode =>
+      Object.hash(id, name, sortKey, createAt, updateAt, syncModifiedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -255,7 +305,8 @@ class Workspace extends DataClass implements Insertable<Workspace> {
           other.name == this.name &&
           other.sortKey == this.sortKey &&
           other.createAt == this.createAt &&
-          other.updateAt == this.updateAt);
+          other.updateAt == this.updateAt &&
+          other.syncModifiedAt == this.syncModifiedAt);
 }
 
 class WorkspacesCompanion extends UpdateCompanion<Workspace> {
@@ -264,6 +315,7 @@ class WorkspacesCompanion extends UpdateCompanion<Workspace> {
   final Value<int?> sortKey;
   final Value<int> createAt;
   final Value<int> updateAt;
+  final Value<int?> syncModifiedAt;
   final Value<int> rowid;
   const WorkspacesCompanion({
     this.id = const Value.absent(),
@@ -271,6 +323,7 @@ class WorkspacesCompanion extends UpdateCompanion<Workspace> {
     this.sortKey = const Value.absent(),
     this.createAt = const Value.absent(),
     this.updateAt = const Value.absent(),
+    this.syncModifiedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   WorkspacesCompanion.insert({
@@ -279,6 +332,7 @@ class WorkspacesCompanion extends UpdateCompanion<Workspace> {
     this.sortKey = const Value.absent(),
     required int createAt,
     required int updateAt,
+    this.syncModifiedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -290,6 +344,7 @@ class WorkspacesCompanion extends UpdateCompanion<Workspace> {
     Expression<int>? sortKey,
     Expression<int>? createAt,
     Expression<int>? updateAt,
+    Expression<int>? syncModifiedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -298,6 +353,7 @@ class WorkspacesCompanion extends UpdateCompanion<Workspace> {
       if (sortKey != null) 'sort_key': sortKey,
       if (createAt != null) 'create_at': createAt,
       if (updateAt != null) 'update_at': updateAt,
+      if (syncModifiedAt != null) 'sync_modified_at': syncModifiedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -308,6 +364,7 @@ class WorkspacesCompanion extends UpdateCompanion<Workspace> {
     Value<int?>? sortKey,
     Value<int>? createAt,
     Value<int>? updateAt,
+    Value<int?>? syncModifiedAt,
     Value<int>? rowid,
   }) {
     return WorkspacesCompanion(
@@ -316,6 +373,7 @@ class WorkspacesCompanion extends UpdateCompanion<Workspace> {
       sortKey: sortKey ?? this.sortKey,
       createAt: createAt ?? this.createAt,
       updateAt: updateAt ?? this.updateAt,
+      syncModifiedAt: syncModifiedAt ?? this.syncModifiedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -338,6 +396,9 @@ class WorkspacesCompanion extends UpdateCompanion<Workspace> {
     if (updateAt.present) {
       map['update_at'] = Variable<int>(updateAt.value);
     }
+    if (syncModifiedAt.present) {
+      map['sync_modified_at'] = Variable<int>(syncModifiedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -352,6 +413,7 @@ class WorkspacesCompanion extends UpdateCompanion<Workspace> {
           ..write('sortKey: $sortKey, ')
           ..write('createAt: $createAt, ')
           ..write('updateAt: $updateAt, ')
+          ..write('syncModifiedAt: $syncModifiedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -450,6 +512,17 @@ class $CollectionsTable extends Collections
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _syncModifiedAtMeta = const VerificationMeta(
+    'syncModifiedAt',
+  );
+  @override
+  late final GeneratedColumn<int> syncModifiedAt = GeneratedColumn<int>(
+    'sync_modified_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -460,6 +533,7 @@ class $CollectionsTable extends Collections
     sortKey,
     createAt,
     updateAt,
+    syncModifiedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -534,6 +608,15 @@ class $CollectionsTable extends Collections
     } else if (isInserting) {
       context.missing(_updateAtMeta);
     }
+    if (data.containsKey('sync_modified_at')) {
+      context.handle(
+        _syncModifiedAtMeta,
+        syncModifiedAt.isAcceptableOrUnknown(
+          data['sync_modified_at']!,
+          _syncModifiedAtMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -575,6 +658,10 @@ class $CollectionsTable extends Collections
         DriftSqlType.int,
         data['${effectivePrefix}update_at'],
       )!,
+      syncModifiedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sync_modified_at'],
+      ),
     );
   }
 
@@ -593,6 +680,7 @@ class Collection extends DataClass implements Insertable<Collection> {
   final int? sortKey;
   final int createAt;
   final int updateAt;
+  final int? syncModifiedAt;
   const Collection({
     required this.id,
     required this.workspaceId,
@@ -602,6 +690,7 @@ class Collection extends DataClass implements Insertable<Collection> {
     this.sortKey,
     required this.createAt,
     required this.updateAt,
+    this.syncModifiedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -616,6 +705,9 @@ class Collection extends DataClass implements Insertable<Collection> {
     }
     map['create_at'] = Variable<int>(createAt);
     map['update_at'] = Variable<int>(updateAt);
+    if (!nullToAbsent || syncModifiedAt != null) {
+      map['sync_modified_at'] = Variable<int>(syncModifiedAt);
+    }
     return map;
   }
 
@@ -631,6 +723,9 @@ class Collection extends DataClass implements Insertable<Collection> {
           : Value(sortKey),
       createAt: Value(createAt),
       updateAt: Value(updateAt),
+      syncModifiedAt: syncModifiedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncModifiedAt),
     );
   }
 
@@ -648,6 +743,7 @@ class Collection extends DataClass implements Insertable<Collection> {
       sortKey: serializer.fromJson<int?>(json['sortKey']),
       createAt: serializer.fromJson<int>(json['createAt']),
       updateAt: serializer.fromJson<int>(json['updateAt']),
+      syncModifiedAt: serializer.fromJson<int?>(json['syncModifiedAt']),
     );
   }
   @override
@@ -662,6 +758,7 @@ class Collection extends DataClass implements Insertable<Collection> {
       'sortKey': serializer.toJson<int?>(sortKey),
       'createAt': serializer.toJson<int>(createAt),
       'updateAt': serializer.toJson<int>(updateAt),
+      'syncModifiedAt': serializer.toJson<int?>(syncModifiedAt),
     };
   }
 
@@ -674,6 +771,7 @@ class Collection extends DataClass implements Insertable<Collection> {
     Value<int?> sortKey = const Value.absent(),
     int? createAt,
     int? updateAt,
+    Value<int?> syncModifiedAt = const Value.absent(),
   }) => Collection(
     id: id ?? this.id,
     workspaceId: workspaceId ?? this.workspaceId,
@@ -683,6 +781,9 @@ class Collection extends DataClass implements Insertable<Collection> {
     sortKey: sortKey.present ? sortKey.value : this.sortKey,
     createAt: createAt ?? this.createAt,
     updateAt: updateAt ?? this.updateAt,
+    syncModifiedAt: syncModifiedAt.present
+        ? syncModifiedAt.value
+        : this.syncModifiedAt,
   );
   Collection copyWithCompanion(CollectionsCompanion data) {
     return Collection(
@@ -700,6 +801,9 @@ class Collection extends DataClass implements Insertable<Collection> {
       sortKey: data.sortKey.present ? data.sortKey.value : this.sortKey,
       createAt: data.createAt.present ? data.createAt.value : this.createAt,
       updateAt: data.updateAt.present ? data.updateAt.value : this.updateAt,
+      syncModifiedAt: data.syncModifiedAt.present
+          ? data.syncModifiedAt.value
+          : this.syncModifiedAt,
     );
   }
 
@@ -713,7 +817,8 @@ class Collection extends DataClass implements Insertable<Collection> {
           ..write('folderDocs: $folderDocs, ')
           ..write('sortKey: $sortKey, ')
           ..write('createAt: $createAt, ')
-          ..write('updateAt: $updateAt')
+          ..write('updateAt: $updateAt, ')
+          ..write('syncModifiedAt: $syncModifiedAt')
           ..write(')'))
         .toString();
   }
@@ -728,6 +833,7 @@ class Collection extends DataClass implements Insertable<Collection> {
     sortKey,
     createAt,
     updateAt,
+    syncModifiedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -740,7 +846,8 @@ class Collection extends DataClass implements Insertable<Collection> {
           other.folderDocs == this.folderDocs &&
           other.sortKey == this.sortKey &&
           other.createAt == this.createAt &&
-          other.updateAt == this.updateAt);
+          other.updateAt == this.updateAt &&
+          other.syncModifiedAt == this.syncModifiedAt);
 }
 
 class CollectionsCompanion extends UpdateCompanion<Collection> {
@@ -752,6 +859,7 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
   final Value<int?> sortKey;
   final Value<int> createAt;
   final Value<int> updateAt;
+  final Value<int?> syncModifiedAt;
   final Value<int> rowid;
   const CollectionsCompanion({
     this.id = const Value.absent(),
@@ -762,6 +870,7 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     this.sortKey = const Value.absent(),
     this.createAt = const Value.absent(),
     this.updateAt = const Value.absent(),
+    this.syncModifiedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   CollectionsCompanion.insert({
@@ -773,6 +882,7 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     this.sortKey = const Value.absent(),
     required int createAt,
     required int updateAt,
+    this.syncModifiedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        workspaceId = Value(workspaceId),
@@ -788,6 +898,7 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     Expression<int>? sortKey,
     Expression<int>? createAt,
     Expression<int>? updateAt,
+    Expression<int>? syncModifiedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -799,6 +910,7 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
       if (sortKey != null) 'sort_key': sortKey,
       if (createAt != null) 'create_at': createAt,
       if (updateAt != null) 'update_at': updateAt,
+      if (syncModifiedAt != null) 'sync_modified_at': syncModifiedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -812,6 +924,7 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     Value<int?>? sortKey,
     Value<int>? createAt,
     Value<int>? updateAt,
+    Value<int?>? syncModifiedAt,
     Value<int>? rowid,
   }) {
     return CollectionsCompanion(
@@ -823,6 +936,7 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
       sortKey: sortKey ?? this.sortKey,
       createAt: createAt ?? this.createAt,
       updateAt: updateAt ?? this.updateAt,
+      syncModifiedAt: syncModifiedAt ?? this.syncModifiedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -854,6 +968,9 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
     if (updateAt.present) {
       map['update_at'] = Variable<int>(updateAt.value);
     }
+    if (syncModifiedAt.present) {
+      map['sync_modified_at'] = Variable<int>(syncModifiedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -871,6 +988,7 @@ class CollectionsCompanion extends UpdateCompanion<Collection> {
           ..write('sortKey: $sortKey, ')
           ..write('createAt: $createAt, ')
           ..write('updateAt: $updateAt, ')
+          ..write('syncModifiedAt: $syncModifiedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1044,6 +1162,17 @@ class $RequestsTable extends Requests with TableInfo<$RequestsTable, Request> {
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _syncModifiedAtMeta = const VerificationMeta(
+    'syncModifiedAt',
+  );
+  @override
+  late final GeneratedColumn<int> syncModifiedAt = GeneratedColumn<int>(
+    'sync_modified_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1061,6 +1190,7 @@ class $RequestsTable extends Requests with TableInfo<$RequestsTable, Request> {
     sortKey,
     createAt,
     updateAt,
+    syncModifiedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1177,6 +1307,15 @@ class $RequestsTable extends Requests with TableInfo<$RequestsTable, Request> {
     } else if (isInserting) {
       context.missing(_updateAtMeta);
     }
+    if (data.containsKey('sync_modified_at')) {
+      context.handle(
+        _syncModifiedAtMeta,
+        syncModifiedAt.isAcceptableOrUnknown(
+          data['sync_modified_at']!,
+          _syncModifiedAtMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1246,6 +1385,10 @@ class $RequestsTable extends Requests with TableInfo<$RequestsTable, Request> {
         DriftSqlType.int,
         data['${effectivePrefix}update_at'],
       )!,
+      syncModifiedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sync_modified_at'],
+      ),
     );
   }
 
@@ -1271,6 +1414,7 @@ class Request extends DataClass implements Insertable<Request> {
   final int? sortKey;
   final int createAt;
   final int updateAt;
+  final int? syncModifiedAt;
   const Request({
     required this.id,
     required this.collectionId,
@@ -1287,6 +1431,7 @@ class Request extends DataClass implements Insertable<Request> {
     this.sortKey,
     required this.createAt,
     required this.updateAt,
+    this.syncModifiedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1308,6 +1453,9 @@ class Request extends DataClass implements Insertable<Request> {
     }
     map['create_at'] = Variable<int>(createAt);
     map['update_at'] = Variable<int>(updateAt);
+    if (!nullToAbsent || syncModifiedAt != null) {
+      map['sync_modified_at'] = Variable<int>(syncModifiedAt);
+    }
     return map;
   }
 
@@ -1330,6 +1478,9 @@ class Request extends DataClass implements Insertable<Request> {
           : Value(sortKey),
       createAt: Value(createAt),
       updateAt: Value(updateAt),
+      syncModifiedAt: syncModifiedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncModifiedAt),
     );
   }
 
@@ -1354,6 +1505,7 @@ class Request extends DataClass implements Insertable<Request> {
       sortKey: serializer.fromJson<int?>(json['sortKey']),
       createAt: serializer.fromJson<int>(json['createAt']),
       updateAt: serializer.fromJson<int>(json['updateAt']),
+      syncModifiedAt: serializer.fromJson<int?>(json['syncModifiedAt']),
     );
   }
   @override
@@ -1375,6 +1527,7 @@ class Request extends DataClass implements Insertable<Request> {
       'sortKey': serializer.toJson<int?>(sortKey),
       'createAt': serializer.toJson<int>(createAt),
       'updateAt': serializer.toJson<int>(updateAt),
+      'syncModifiedAt': serializer.toJson<int?>(syncModifiedAt),
     };
   }
 
@@ -1394,6 +1547,7 @@ class Request extends DataClass implements Insertable<Request> {
     Value<int?> sortKey = const Value.absent(),
     int? createAt,
     int? updateAt,
+    Value<int?> syncModifiedAt = const Value.absent(),
   }) => Request(
     id: id ?? this.id,
     collectionId: collectionId ?? this.collectionId,
@@ -1410,6 +1564,9 @@ class Request extends DataClass implements Insertable<Request> {
     sortKey: sortKey.present ? sortKey.value : this.sortKey,
     createAt: createAt ?? this.createAt,
     updateAt: updateAt ?? this.updateAt,
+    syncModifiedAt: syncModifiedAt.present
+        ? syncModifiedAt.value
+        : this.syncModifiedAt,
   );
   Request copyWithCompanion(RequestsCompanion data) {
     return Request(
@@ -1434,6 +1591,9 @@ class Request extends DataClass implements Insertable<Request> {
       sortKey: data.sortKey.present ? data.sortKey.value : this.sortKey,
       createAt: data.createAt.present ? data.createAt.value : this.createAt,
       updateAt: data.updateAt.present ? data.updateAt.value : this.updateAt,
+      syncModifiedAt: data.syncModifiedAt.present
+          ? data.syncModifiedAt.value
+          : this.syncModifiedAt,
     );
   }
 
@@ -1454,7 +1614,8 @@ class Request extends DataClass implements Insertable<Request> {
           ..write('folderPath: $folderPath, ')
           ..write('sortKey: $sortKey, ')
           ..write('createAt: $createAt, ')
-          ..write('updateAt: $updateAt')
+          ..write('updateAt: $updateAt, ')
+          ..write('syncModifiedAt: $syncModifiedAt')
           ..write(')'))
         .toString();
   }
@@ -1476,6 +1637,7 @@ class Request extends DataClass implements Insertable<Request> {
     sortKey,
     createAt,
     updateAt,
+    syncModifiedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -1495,7 +1657,8 @@ class Request extends DataClass implements Insertable<Request> {
           other.folderPath == this.folderPath &&
           other.sortKey == this.sortKey &&
           other.createAt == this.createAt &&
-          other.updateAt == this.updateAt);
+          other.updateAt == this.updateAt &&
+          other.syncModifiedAt == this.syncModifiedAt);
 }
 
 class RequestsCompanion extends UpdateCompanion<Request> {
@@ -1514,6 +1677,7 @@ class RequestsCompanion extends UpdateCompanion<Request> {
   final Value<int?> sortKey;
   final Value<int> createAt;
   final Value<int> updateAt;
+  final Value<int?> syncModifiedAt;
   final Value<int> rowid;
   const RequestsCompanion({
     this.id = const Value.absent(),
@@ -1531,6 +1695,7 @@ class RequestsCompanion extends UpdateCompanion<Request> {
     this.sortKey = const Value.absent(),
     this.createAt = const Value.absent(),
     this.updateAt = const Value.absent(),
+    this.syncModifiedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   RequestsCompanion.insert({
@@ -1549,6 +1714,7 @@ class RequestsCompanion extends UpdateCompanion<Request> {
     this.sortKey = const Value.absent(),
     required int createAt,
     required int updateAt,
+    this.syncModifiedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        collectionId = Value(collectionId),
@@ -1571,6 +1737,7 @@ class RequestsCompanion extends UpdateCompanion<Request> {
     Expression<int>? sortKey,
     Expression<int>? createAt,
     Expression<int>? updateAt,
+    Expression<int>? syncModifiedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -1589,6 +1756,7 @@ class RequestsCompanion extends UpdateCompanion<Request> {
       if (sortKey != null) 'sort_key': sortKey,
       if (createAt != null) 'create_at': createAt,
       if (updateAt != null) 'update_at': updateAt,
+      if (syncModifiedAt != null) 'sync_modified_at': syncModifiedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -1609,6 +1777,7 @@ class RequestsCompanion extends UpdateCompanion<Request> {
     Value<int?>? sortKey,
     Value<int>? createAt,
     Value<int>? updateAt,
+    Value<int?>? syncModifiedAt,
     Value<int>? rowid,
   }) {
     return RequestsCompanion(
@@ -1627,6 +1796,7 @@ class RequestsCompanion extends UpdateCompanion<Request> {
       sortKey: sortKey ?? this.sortKey,
       createAt: createAt ?? this.createAt,
       updateAt: updateAt ?? this.updateAt,
+      syncModifiedAt: syncModifiedAt ?? this.syncModifiedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -1679,6 +1849,9 @@ class RequestsCompanion extends UpdateCompanion<Request> {
     if (updateAt.present) {
       map['update_at'] = Variable<int>(updateAt.value);
     }
+    if (syncModifiedAt.present) {
+      map['sync_modified_at'] = Variable<int>(syncModifiedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -1703,6 +1876,7 @@ class RequestsCompanion extends UpdateCompanion<Request> {
           ..write('sortKey: $sortKey, ')
           ..write('createAt: $createAt, ')
           ..write('updateAt: $updateAt, ')
+          ..write('syncModifiedAt: $syncModifiedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1787,6 +1961,17 @@ class $EnvironmentsTable extends Environments
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _syncModifiedAtMeta = const VerificationMeta(
+    'syncModifiedAt',
+  );
+  @override
+  late final GeneratedColumn<int> syncModifiedAt = GeneratedColumn<int>(
+    'sync_modified_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1796,6 +1981,7 @@ class $EnvironmentsTable extends Environments
     sortKey,
     createAt,
     updateAt,
+    syncModifiedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1861,6 +2047,15 @@ class $EnvironmentsTable extends Environments
     } else if (isInserting) {
       context.missing(_updateAtMeta);
     }
+    if (data.containsKey('sync_modified_at')) {
+      context.handle(
+        _syncModifiedAtMeta,
+        syncModifiedAt.isAcceptableOrUnknown(
+          data['sync_modified_at']!,
+          _syncModifiedAtMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -1898,6 +2093,10 @@ class $EnvironmentsTable extends Environments
         DriftSqlType.int,
         data['${effectivePrefix}update_at'],
       )!,
+      syncModifiedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sync_modified_at'],
+      ),
     );
   }
 
@@ -1915,6 +2114,7 @@ class Environment extends DataClass implements Insertable<Environment> {
   final int? sortKey;
   final int createAt;
   final int updateAt;
+  final int? syncModifiedAt;
   const Environment({
     required this.id,
     required this.workspaceId,
@@ -1923,6 +2123,7 @@ class Environment extends DataClass implements Insertable<Environment> {
     this.sortKey,
     required this.createAt,
     required this.updateAt,
+    this.syncModifiedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1936,6 +2137,9 @@ class Environment extends DataClass implements Insertable<Environment> {
     }
     map['create_at'] = Variable<int>(createAt);
     map['update_at'] = Variable<int>(updateAt);
+    if (!nullToAbsent || syncModifiedAt != null) {
+      map['sync_modified_at'] = Variable<int>(syncModifiedAt);
+    }
     return map;
   }
 
@@ -1950,6 +2154,9 @@ class Environment extends DataClass implements Insertable<Environment> {
           : Value(sortKey),
       createAt: Value(createAt),
       updateAt: Value(updateAt),
+      syncModifiedAt: syncModifiedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncModifiedAt),
     );
   }
 
@@ -1966,6 +2173,7 @@ class Environment extends DataClass implements Insertable<Environment> {
       sortKey: serializer.fromJson<int?>(json['sortKey']),
       createAt: serializer.fromJson<int>(json['createAt']),
       updateAt: serializer.fromJson<int>(json['updateAt']),
+      syncModifiedAt: serializer.fromJson<int?>(json['syncModifiedAt']),
     );
   }
   @override
@@ -1979,6 +2187,7 @@ class Environment extends DataClass implements Insertable<Environment> {
       'sortKey': serializer.toJson<int?>(sortKey),
       'createAt': serializer.toJson<int>(createAt),
       'updateAt': serializer.toJson<int>(updateAt),
+      'syncModifiedAt': serializer.toJson<int?>(syncModifiedAt),
     };
   }
 
@@ -1990,6 +2199,7 @@ class Environment extends DataClass implements Insertable<Environment> {
     Value<int?> sortKey = const Value.absent(),
     int? createAt,
     int? updateAt,
+    Value<int?> syncModifiedAt = const Value.absent(),
   }) => Environment(
     id: id ?? this.id,
     workspaceId: workspaceId ?? this.workspaceId,
@@ -1998,6 +2208,9 @@ class Environment extends DataClass implements Insertable<Environment> {
     sortKey: sortKey.present ? sortKey.value : this.sortKey,
     createAt: createAt ?? this.createAt,
     updateAt: updateAt ?? this.updateAt,
+    syncModifiedAt: syncModifiedAt.present
+        ? syncModifiedAt.value
+        : this.syncModifiedAt,
   );
   Environment copyWithCompanion(EnvironmentsCompanion data) {
     return Environment(
@@ -2010,6 +2223,9 @@ class Environment extends DataClass implements Insertable<Environment> {
       sortKey: data.sortKey.present ? data.sortKey.value : this.sortKey,
       createAt: data.createAt.present ? data.createAt.value : this.createAt,
       updateAt: data.updateAt.present ? data.updateAt.value : this.updateAt,
+      syncModifiedAt: data.syncModifiedAt.present
+          ? data.syncModifiedAt.value
+          : this.syncModifiedAt,
     );
   }
 
@@ -2022,14 +2238,23 @@ class Environment extends DataClass implements Insertable<Environment> {
           ..write('vars: $vars, ')
           ..write('sortKey: $sortKey, ')
           ..write('createAt: $createAt, ')
-          ..write('updateAt: $updateAt')
+          ..write('updateAt: $updateAt, ')
+          ..write('syncModifiedAt: $syncModifiedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, workspaceId, name, vars, sortKey, createAt, updateAt);
+  int get hashCode => Object.hash(
+    id,
+    workspaceId,
+    name,
+    vars,
+    sortKey,
+    createAt,
+    updateAt,
+    syncModifiedAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2040,7 +2265,8 @@ class Environment extends DataClass implements Insertable<Environment> {
           other.vars == this.vars &&
           other.sortKey == this.sortKey &&
           other.createAt == this.createAt &&
-          other.updateAt == this.updateAt);
+          other.updateAt == this.updateAt &&
+          other.syncModifiedAt == this.syncModifiedAt);
 }
 
 class EnvironmentsCompanion extends UpdateCompanion<Environment> {
@@ -2051,6 +2277,7 @@ class EnvironmentsCompanion extends UpdateCompanion<Environment> {
   final Value<int?> sortKey;
   final Value<int> createAt;
   final Value<int> updateAt;
+  final Value<int?> syncModifiedAt;
   final Value<int> rowid;
   const EnvironmentsCompanion({
     this.id = const Value.absent(),
@@ -2060,6 +2287,7 @@ class EnvironmentsCompanion extends UpdateCompanion<Environment> {
     this.sortKey = const Value.absent(),
     this.createAt = const Value.absent(),
     this.updateAt = const Value.absent(),
+    this.syncModifiedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   EnvironmentsCompanion.insert({
@@ -2070,6 +2298,7 @@ class EnvironmentsCompanion extends UpdateCompanion<Environment> {
     this.sortKey = const Value.absent(),
     required int createAt,
     required int updateAt,
+    this.syncModifiedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        workspaceId = Value(workspaceId),
@@ -2084,6 +2313,7 @@ class EnvironmentsCompanion extends UpdateCompanion<Environment> {
     Expression<int>? sortKey,
     Expression<int>? createAt,
     Expression<int>? updateAt,
+    Expression<int>? syncModifiedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2094,6 +2324,7 @@ class EnvironmentsCompanion extends UpdateCompanion<Environment> {
       if (sortKey != null) 'sort_key': sortKey,
       if (createAt != null) 'create_at': createAt,
       if (updateAt != null) 'update_at': updateAt,
+      if (syncModifiedAt != null) 'sync_modified_at': syncModifiedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2106,6 +2337,7 @@ class EnvironmentsCompanion extends UpdateCompanion<Environment> {
     Value<int?>? sortKey,
     Value<int>? createAt,
     Value<int>? updateAt,
+    Value<int?>? syncModifiedAt,
     Value<int>? rowid,
   }) {
     return EnvironmentsCompanion(
@@ -2116,6 +2348,7 @@ class EnvironmentsCompanion extends UpdateCompanion<Environment> {
       sortKey: sortKey ?? this.sortKey,
       createAt: createAt ?? this.createAt,
       updateAt: updateAt ?? this.updateAt,
+      syncModifiedAt: syncModifiedAt ?? this.syncModifiedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2144,6 +2377,9 @@ class EnvironmentsCompanion extends UpdateCompanion<Environment> {
     if (updateAt.present) {
       map['update_at'] = Variable<int>(updateAt.value);
     }
+    if (syncModifiedAt.present) {
+      map['sync_modified_at'] = Variable<int>(syncModifiedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2160,6 +2396,7 @@ class EnvironmentsCompanion extends UpdateCompanion<Environment> {
           ..write('sortKey: $sortKey, ')
           ..write('createAt: $createAt, ')
           ..write('updateAt: $updateAt, ')
+          ..write('syncModifiedAt: $syncModifiedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2212,8 +2449,25 @@ class $GlobalsTable extends Globals with TableInfo<$GlobalsTable, Global> {
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _syncModifiedAtMeta = const VerificationMeta(
+    'syncModifiedAt',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, vars, createAt, updateAt];
+  late final GeneratedColumn<int> syncModifiedAt = GeneratedColumn<int>(
+    'sync_modified_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    vars,
+    createAt,
+    updateAt,
+    syncModifiedAt,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -2253,6 +2507,15 @@ class $GlobalsTable extends Globals with TableInfo<$GlobalsTable, Global> {
     } else if (isInserting) {
       context.missing(_updateAtMeta);
     }
+    if (data.containsKey('sync_modified_at')) {
+      context.handle(
+        _syncModifiedAtMeta,
+        syncModifiedAt.isAcceptableOrUnknown(
+          data['sync_modified_at']!,
+          _syncModifiedAtMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -2278,6 +2541,10 @@ class $GlobalsTable extends Globals with TableInfo<$GlobalsTable, Global> {
         DriftSqlType.int,
         data['${effectivePrefix}update_at'],
       )!,
+      syncModifiedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sync_modified_at'],
+      ),
     );
   }
 
@@ -2292,11 +2559,13 @@ class Global extends DataClass implements Insertable<Global> {
   final String vars;
   final int createAt;
   final int updateAt;
+  final int? syncModifiedAt;
   const Global({
     required this.id,
     required this.vars,
     required this.createAt,
     required this.updateAt,
+    this.syncModifiedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2305,6 +2574,9 @@ class Global extends DataClass implements Insertable<Global> {
     map['vars'] = Variable<String>(vars);
     map['create_at'] = Variable<int>(createAt);
     map['update_at'] = Variable<int>(updateAt);
+    if (!nullToAbsent || syncModifiedAt != null) {
+      map['sync_modified_at'] = Variable<int>(syncModifiedAt);
+    }
     return map;
   }
 
@@ -2314,6 +2586,9 @@ class Global extends DataClass implements Insertable<Global> {
       vars: Value(vars),
       createAt: Value(createAt),
       updateAt: Value(updateAt),
+      syncModifiedAt: syncModifiedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncModifiedAt),
     );
   }
 
@@ -2327,6 +2602,7 @@ class Global extends DataClass implements Insertable<Global> {
       vars: serializer.fromJson<String>(json['vars']),
       createAt: serializer.fromJson<int>(json['createAt']),
       updateAt: serializer.fromJson<int>(json['updateAt']),
+      syncModifiedAt: serializer.fromJson<int?>(json['syncModifiedAt']),
     );
   }
   @override
@@ -2337,22 +2613,34 @@ class Global extends DataClass implements Insertable<Global> {
       'vars': serializer.toJson<String>(vars),
       'createAt': serializer.toJson<int>(createAt),
       'updateAt': serializer.toJson<int>(updateAt),
+      'syncModifiedAt': serializer.toJson<int?>(syncModifiedAt),
     };
   }
 
-  Global copyWith({String? id, String? vars, int? createAt, int? updateAt}) =>
-      Global(
-        id: id ?? this.id,
-        vars: vars ?? this.vars,
-        createAt: createAt ?? this.createAt,
-        updateAt: updateAt ?? this.updateAt,
-      );
+  Global copyWith({
+    String? id,
+    String? vars,
+    int? createAt,
+    int? updateAt,
+    Value<int?> syncModifiedAt = const Value.absent(),
+  }) => Global(
+    id: id ?? this.id,
+    vars: vars ?? this.vars,
+    createAt: createAt ?? this.createAt,
+    updateAt: updateAt ?? this.updateAt,
+    syncModifiedAt: syncModifiedAt.present
+        ? syncModifiedAt.value
+        : this.syncModifiedAt,
+  );
   Global copyWithCompanion(GlobalsCompanion data) {
     return Global(
       id: data.id.present ? data.id.value : this.id,
       vars: data.vars.present ? data.vars.value : this.vars,
       createAt: data.createAt.present ? data.createAt.value : this.createAt,
       updateAt: data.updateAt.present ? data.updateAt.value : this.updateAt,
+      syncModifiedAt: data.syncModifiedAt.present
+          ? data.syncModifiedAt.value
+          : this.syncModifiedAt,
     );
   }
 
@@ -2362,13 +2650,14 @@ class Global extends DataClass implements Insertable<Global> {
           ..write('id: $id, ')
           ..write('vars: $vars, ')
           ..write('createAt: $createAt, ')
-          ..write('updateAt: $updateAt')
+          ..write('updateAt: $updateAt, ')
+          ..write('syncModifiedAt: $syncModifiedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, vars, createAt, updateAt);
+  int get hashCode => Object.hash(id, vars, createAt, updateAt, syncModifiedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2376,7 +2665,8 @@ class Global extends DataClass implements Insertable<Global> {
           other.id == this.id &&
           other.vars == this.vars &&
           other.createAt == this.createAt &&
-          other.updateAt == this.updateAt);
+          other.updateAt == this.updateAt &&
+          other.syncModifiedAt == this.syncModifiedAt);
 }
 
 class GlobalsCompanion extends UpdateCompanion<Global> {
@@ -2384,12 +2674,14 @@ class GlobalsCompanion extends UpdateCompanion<Global> {
   final Value<String> vars;
   final Value<int> createAt;
   final Value<int> updateAt;
+  final Value<int?> syncModifiedAt;
   final Value<int> rowid;
   const GlobalsCompanion({
     this.id = const Value.absent(),
     this.vars = const Value.absent(),
     this.createAt = const Value.absent(),
     this.updateAt = const Value.absent(),
+    this.syncModifiedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   GlobalsCompanion.insert({
@@ -2397,6 +2689,7 @@ class GlobalsCompanion extends UpdateCompanion<Global> {
     this.vars = const Value.absent(),
     required int createAt,
     required int updateAt,
+    this.syncModifiedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        createAt = Value(createAt),
@@ -2406,6 +2699,7 @@ class GlobalsCompanion extends UpdateCompanion<Global> {
     Expression<String>? vars,
     Expression<int>? createAt,
     Expression<int>? updateAt,
+    Expression<int>? syncModifiedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2413,6 +2707,7 @@ class GlobalsCompanion extends UpdateCompanion<Global> {
       if (vars != null) 'vars': vars,
       if (createAt != null) 'create_at': createAt,
       if (updateAt != null) 'update_at': updateAt,
+      if (syncModifiedAt != null) 'sync_modified_at': syncModifiedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2422,6 +2717,7 @@ class GlobalsCompanion extends UpdateCompanion<Global> {
     Value<String>? vars,
     Value<int>? createAt,
     Value<int>? updateAt,
+    Value<int?>? syncModifiedAt,
     Value<int>? rowid,
   }) {
     return GlobalsCompanion(
@@ -2429,6 +2725,7 @@ class GlobalsCompanion extends UpdateCompanion<Global> {
       vars: vars ?? this.vars,
       createAt: createAt ?? this.createAt,
       updateAt: updateAt ?? this.updateAt,
+      syncModifiedAt: syncModifiedAt ?? this.syncModifiedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2448,6 +2745,9 @@ class GlobalsCompanion extends UpdateCompanion<Global> {
     if (updateAt.present) {
       map['update_at'] = Variable<int>(updateAt.value);
     }
+    if (syncModifiedAt.present) {
+      map['sync_modified_at'] = Variable<int>(syncModifiedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2461,6 +2761,7 @@ class GlobalsCompanion extends UpdateCompanion<Global> {
           ..write('vars: $vars, ')
           ..write('createAt: $createAt, ')
           ..write('updateAt: $updateAt, ')
+          ..write('syncModifiedAt: $syncModifiedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4427,6 +4728,7 @@ typedef $$WorkspacesTableCreateCompanionBuilder = WorkspacesCompanion Function({
   Value<int?> sortKey,
   required int createAt,
   required int updateAt,
+  Value<int?> syncModifiedAt,
   Value<int> rowid,
 });
 typedef $$WorkspacesTableUpdateCompanionBuilder = WorkspacesCompanion Function({
@@ -4435,6 +4737,7 @@ typedef $$WorkspacesTableUpdateCompanionBuilder = WorkspacesCompanion Function({
   Value<int?> sortKey,
   Value<int> createAt,
   Value<int> updateAt,
+  Value<int?> syncModifiedAt,
   Value<int> rowid,
 });
 
@@ -4469,6 +4772,11 @@ class $$WorkspacesTableFilterComposer
 
   ColumnFilters<int> get updateAt => $composableBuilder(
     column: $table.updateAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get syncModifiedAt => $composableBuilder(
+    column: $table.syncModifiedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -4506,6 +4814,11 @@ class $$WorkspacesTableOrderingComposer
     column: $table.updateAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get syncModifiedAt => $composableBuilder(
+    column: $table.syncModifiedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$WorkspacesTableAnnotationComposer
@@ -4531,6 +4844,11 @@ class $$WorkspacesTableAnnotationComposer
 
   GeneratedColumn<int> get updateAt =>
       $composableBuilder(column: $table.updateAt, builder: (column) => column);
+
+  GeneratedColumn<int> get syncModifiedAt => $composableBuilder(
+    column: $table.syncModifiedAt,
+    builder: (column) => column,
+  );
 }
 
 class $$WorkspacesTableTableManager
@@ -4566,6 +4884,7 @@ class $$WorkspacesTableTableManager
                 Value<int?> sortKey = const Value.absent(),
                 Value<int> createAt = const Value.absent(),
                 Value<int> updateAt = const Value.absent(),
+                Value<int?> syncModifiedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => WorkspacesCompanion(
                 id: id,
@@ -4573,6 +4892,7 @@ class $$WorkspacesTableTableManager
                 sortKey: sortKey,
                 createAt: createAt,
                 updateAt: updateAt,
+                syncModifiedAt: syncModifiedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -4582,6 +4902,7 @@ class $$WorkspacesTableTableManager
                 Value<int?> sortKey = const Value.absent(),
                 required int createAt,
                 required int updateAt,
+                Value<int?> syncModifiedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => WorkspacesCompanion.insert(
                 id: id,
@@ -4589,6 +4910,7 @@ class $$WorkspacesTableTableManager
                 sortKey: sortKey,
                 createAt: createAt,
                 updateAt: updateAt,
+                syncModifiedAt: syncModifiedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -4632,6 +4954,7 @@ typedef $$CollectionsTableCreateCompanionBuilder =
       Value<int?> sortKey,
       required int createAt,
       required int updateAt,
+      Value<int?> syncModifiedAt,
       Value<int> rowid,
     });
 typedef $$CollectionsTableUpdateCompanionBuilder =
@@ -4644,6 +4967,7 @@ typedef $$CollectionsTableUpdateCompanionBuilder =
       Value<int?> sortKey,
       Value<int> createAt,
       Value<int> updateAt,
+      Value<int?> syncModifiedAt,
       Value<int> rowid,
     });
 
@@ -4693,6 +5017,11 @@ class $$CollectionsTableFilterComposer
 
   ColumnFilters<int> get updateAt => $composableBuilder(
     column: $table.updateAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get syncModifiedAt => $composableBuilder(
+    column: $table.syncModifiedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -4745,6 +5074,11 @@ class $$CollectionsTableOrderingComposer
     column: $table.updateAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get syncModifiedAt => $composableBuilder(
+    column: $table.syncModifiedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$CollectionsTableAnnotationComposer
@@ -4785,6 +5119,11 @@ class $$CollectionsTableAnnotationComposer
 
   GeneratedColumn<int> get updateAt =>
       $composableBuilder(column: $table.updateAt, builder: (column) => column);
+
+  GeneratedColumn<int> get syncModifiedAt => $composableBuilder(
+    column: $table.syncModifiedAt,
+    builder: (column) => column,
+  );
 }
 
 class $$CollectionsTableTableManager
@@ -4823,6 +5162,7 @@ class $$CollectionsTableTableManager
                 Value<int?> sortKey = const Value.absent(),
                 Value<int> createAt = const Value.absent(),
                 Value<int> updateAt = const Value.absent(),
+                Value<int?> syncModifiedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CollectionsCompanion(
                 id: id,
@@ -4833,6 +5173,7 @@ class $$CollectionsTableTableManager
                 sortKey: sortKey,
                 createAt: createAt,
                 updateAt: updateAt,
+                syncModifiedAt: syncModifiedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -4845,6 +5186,7 @@ class $$CollectionsTableTableManager
                 Value<int?> sortKey = const Value.absent(),
                 required int createAt,
                 required int updateAt,
+                Value<int?> syncModifiedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => CollectionsCompanion.insert(
                 id: id,
@@ -4855,6 +5197,7 @@ class $$CollectionsTableTableManager
                 sortKey: sortKey,
                 createAt: createAt,
                 updateAt: updateAt,
+                syncModifiedAt: syncModifiedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -4904,6 +5247,7 @@ typedef $$RequestsTableCreateCompanionBuilder = RequestsCompanion Function({
   Value<int?> sortKey,
   required int createAt,
   required int updateAt,
+  Value<int?> syncModifiedAt,
   Value<int> rowid,
 });
 typedef $$RequestsTableUpdateCompanionBuilder = RequestsCompanion Function({
@@ -4922,6 +5266,7 @@ typedef $$RequestsTableUpdateCompanionBuilder = RequestsCompanion Function({
   Value<int?> sortKey,
   Value<int> createAt,
   Value<int> updateAt,
+  Value<int?> syncModifiedAt,
   Value<int> rowid,
 });
 
@@ -5005,6 +5350,11 @@ class $$RequestsTableFilterComposer extends Composer<_$AppDb, $RequestsTable> {
 
   ColumnFilters<int> get updateAt => $composableBuilder(
     column: $table.updateAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get syncModifiedAt => $composableBuilder(
+    column: $table.syncModifiedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -5092,6 +5442,11 @@ class $$RequestsTableOrderingComposer
     column: $table.updateAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get syncModifiedAt => $composableBuilder(
+    column: $table.syncModifiedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$RequestsTableAnnotationComposer
@@ -5153,6 +5508,11 @@ class $$RequestsTableAnnotationComposer
 
   GeneratedColumn<int> get updateAt =>
       $composableBuilder(column: $table.updateAt, builder: (column) => column);
+
+  GeneratedColumn<int> get syncModifiedAt => $composableBuilder(
+    column: $table.syncModifiedAt,
+    builder: (column) => column,
+  );
 }
 
 class $$RequestsTableTableManager
@@ -5198,6 +5558,7 @@ class $$RequestsTableTableManager
                 Value<int?> sortKey = const Value.absent(),
                 Value<int> createAt = const Value.absent(),
                 Value<int> updateAt = const Value.absent(),
+                Value<int?> syncModifiedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RequestsCompanion(
                 id: id,
@@ -5215,6 +5576,7 @@ class $$RequestsTableTableManager
                 sortKey: sortKey,
                 createAt: createAt,
                 updateAt: updateAt,
+                syncModifiedAt: syncModifiedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5234,6 +5596,7 @@ class $$RequestsTableTableManager
                 Value<int?> sortKey = const Value.absent(),
                 required int createAt,
                 required int updateAt,
+                Value<int?> syncModifiedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => RequestsCompanion.insert(
                 id: id,
@@ -5251,6 +5614,7 @@ class $$RequestsTableTableManager
                 sortKey: sortKey,
                 createAt: createAt,
                 updateAt: updateAt,
+                syncModifiedAt: syncModifiedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -5293,6 +5657,7 @@ typedef $$EnvironmentsTableCreateCompanionBuilder =
       Value<int?> sortKey,
       required int createAt,
       required int updateAt,
+      Value<int?> syncModifiedAt,
       Value<int> rowid,
     });
 typedef $$EnvironmentsTableUpdateCompanionBuilder =
@@ -5304,6 +5669,7 @@ typedef $$EnvironmentsTableUpdateCompanionBuilder =
       Value<int?> sortKey,
       Value<int> createAt,
       Value<int> updateAt,
+      Value<int?> syncModifiedAt,
       Value<int> rowid,
     });
 
@@ -5348,6 +5714,11 @@ class $$EnvironmentsTableFilterComposer
 
   ColumnFilters<int> get updateAt => $composableBuilder(
     column: $table.updateAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get syncModifiedAt => $composableBuilder(
+    column: $table.syncModifiedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -5395,6 +5766,11 @@ class $$EnvironmentsTableOrderingComposer
     column: $table.updateAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get syncModifiedAt => $composableBuilder(
+    column: $table.syncModifiedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$EnvironmentsTableAnnotationComposer
@@ -5428,6 +5804,11 @@ class $$EnvironmentsTableAnnotationComposer
 
   GeneratedColumn<int> get updateAt =>
       $composableBuilder(column: $table.updateAt, builder: (column) => column);
+
+  GeneratedColumn<int> get syncModifiedAt => $composableBuilder(
+    column: $table.syncModifiedAt,
+    builder: (column) => column,
+  );
 }
 
 class $$EnvironmentsTableTableManager
@@ -5468,6 +5849,7 @@ class $$EnvironmentsTableTableManager
                 Value<int?> sortKey = const Value.absent(),
                 Value<int> createAt = const Value.absent(),
                 Value<int> updateAt = const Value.absent(),
+                Value<int?> syncModifiedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => EnvironmentsCompanion(
                 id: id,
@@ -5477,6 +5859,7 @@ class $$EnvironmentsTableTableManager
                 sortKey: sortKey,
                 createAt: createAt,
                 updateAt: updateAt,
+                syncModifiedAt: syncModifiedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5488,6 +5871,7 @@ class $$EnvironmentsTableTableManager
                 Value<int?> sortKey = const Value.absent(),
                 required int createAt,
                 required int updateAt,
+                Value<int?> syncModifiedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => EnvironmentsCompanion.insert(
                 id: id,
@@ -5497,6 +5881,7 @@ class $$EnvironmentsTableTableManager
                 sortKey: sortKey,
                 createAt: createAt,
                 updateAt: updateAt,
+                syncModifiedAt: syncModifiedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -5535,6 +5920,7 @@ typedef $$GlobalsTableCreateCompanionBuilder = GlobalsCompanion Function({
   Value<String> vars,
   required int createAt,
   required int updateAt,
+  Value<int?> syncModifiedAt,
   Value<int> rowid,
 });
 typedef $$GlobalsTableUpdateCompanionBuilder = GlobalsCompanion Function({
@@ -5542,6 +5928,7 @@ typedef $$GlobalsTableUpdateCompanionBuilder = GlobalsCompanion Function({
   Value<String> vars,
   Value<int> createAt,
   Value<int> updateAt,
+  Value<int?> syncModifiedAt,
   Value<int> rowid,
 });
 
@@ -5570,6 +5957,11 @@ class $$GlobalsTableFilterComposer extends Composer<_$AppDb, $GlobalsTable> {
 
   ColumnFilters<int> get updateAt => $composableBuilder(
     column: $table.updateAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get syncModifiedAt => $composableBuilder(
+    column: $table.syncModifiedAt,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -5601,6 +5993,11 @@ class $$GlobalsTableOrderingComposer extends Composer<_$AppDb, $GlobalsTable> {
     column: $table.updateAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get syncModifiedAt => $composableBuilder(
+    column: $table.syncModifiedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$GlobalsTableAnnotationComposer
@@ -5623,6 +6020,11 @@ class $$GlobalsTableAnnotationComposer
 
   GeneratedColumn<int> get updateAt =>
       $composableBuilder(column: $table.updateAt, builder: (column) => column);
+
+  GeneratedColumn<int> get syncModifiedAt => $composableBuilder(
+    column: $table.syncModifiedAt,
+    builder: (column) => column,
+  );
 }
 
 class $$GlobalsTableTableManager
@@ -5657,12 +6059,14 @@ class $$GlobalsTableTableManager
                 Value<String> vars = const Value.absent(),
                 Value<int> createAt = const Value.absent(),
                 Value<int> updateAt = const Value.absent(),
+                Value<int?> syncModifiedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => GlobalsCompanion(
                 id: id,
                 vars: vars,
                 createAt: createAt,
                 updateAt: updateAt,
+                syncModifiedAt: syncModifiedAt,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5671,12 +6075,14 @@ class $$GlobalsTableTableManager
                 Value<String> vars = const Value.absent(),
                 required int createAt,
                 required int updateAt,
+                Value<int?> syncModifiedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => GlobalsCompanion.insert(
                 id: id,
                 vars: vars,
                 createAt: createAt,
                 updateAt: updateAt,
+                syncModifiedAt: syncModifiedAt,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

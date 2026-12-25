@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net/http"
 )
@@ -55,6 +54,7 @@ type mTombstone struct {
 	ID        string `json:"id"`
 	Kind      string `json:"kind"`
 	DeletedAt int64  `json:"deletedAt"`
+	DeviceID  string `json:"deviceId,omitempty"`
 }
 
 type mManifest struct {
@@ -67,6 +67,7 @@ type mManifest struct {
 	Globals      []json.RawMessage          `json:"globals"`
 	Tombstones   []mTombstone               `json:"tombstones"`
 	Extra        map[string]json.RawMessage `json:"-"`
+	Payloads     map[string]json.RawMessage `json:"-"`
 }
 
 type requestPayload struct {
@@ -117,36 +118,6 @@ func normalizeExamples(items []exampleItem, fallbackName string, now int64) []ex
 		out = append(out, item)
 	}
 	return out
-}
-
-func (s *apiServer) loadManifest(r *http.Request) (*mManifest, error) {
-	f, err := s.st.getFile(r.Context(), s.currentUser(r).ID, "manifest.json")
-	if errors.Is(err, errNotFound) {
-		return &mManifest{Version: 1}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var m mManifest
-	if err := json.Unmarshal(f.Content, &m); err != nil {
-		return nil, err
-	}
-	if m.Version == 0 {
-		m.Version = 1
-	}
-	return &m, nil
-}
-
-func (s *apiServer) saveManifest(r *http.Request, m *mManifest) error {
-	m.UpdatedAt = nowMs()
-	raw, err := json.Marshal(m)
-	if err != nil {
-		return err
-	}
-	return s.st.putFile(r.Context(), syncFile{
-		UserID: s.currentUser(r).ID, Path: "manifest.json",
-		Content: raw, Etag: etagOf(raw), UpdateAt: nowMs(),
-	})
 }
 
 func (m *mManifest) dropTombstone(id string) {

@@ -102,6 +102,7 @@ func (s *apiServer) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sync/file", s.auth(s.handleSyncFileGet, false))
 	mux.HandleFunc("PUT /api/sync/file", s.auth(s.handleSyncFilePut, false))
 	mux.HandleFunc("DELETE /api/sync/file", s.auth(s.handleSyncFileDelete, false))
+	mux.HandleFunc("GET /api/sync/list", s.auth(s.handleSyncList, false))
 
 	mux.HandleFunc("GET /api/manage/tree", s.auth(s.handleManageTree, false))
 	mux.HandleFunc("GET /api/manage/requests/{id}", s.auth(s.handleManageRequestGet, false))
@@ -299,7 +300,73 @@ func validSyncPath(path string) bool {
 	if path == "manifest.json" {
 		return true
 	}
-	return strings.HasPrefix(path, "requests/") && strings.HasSuffix(path, ".json")
+	if strings.HasPrefix(path, "requests/") && strings.HasSuffix(path, ".json") {
+		return true
+	}
+	parts := strings.Split(path, "/")
+	if len(parts) != 3 || parts[0] != "devices" || !validDeviceID(parts[1]) {
+		return false
+	}
+	name := parts[2]
+	if name == "head.json" {
+		return true
+	}
+	if strings.HasPrefix(name, "seg-") && strings.HasSuffix(name, ".jsonl") {
+		return validSeqName(strings.TrimSuffix(strings.TrimPrefix(name, "seg-"), ".jsonl"))
+	}
+	if strings.HasPrefix(name, "baseline-") && strings.HasSuffix(name, ".json") {
+		return validSeqName(strings.TrimSuffix(strings.TrimPrefix(name, "baseline-"), ".json"))
+	}
+	return false
+}
+
+func validDeviceID(id string) bool {
+	if id == "" || len(id) > 64 {
+		return false
+	}
+	for _, c := range id {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func validSeqName(seq string) bool {
+	if seq == "" || len(seq) > 20 {
+		return false
+	}
+	for _, c := range seq {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func validSyncPrefix(prefix string) bool {
+	if prefix == "" || prefix == "devices/" || prefix == "requests/" {
+		return true
+	}
+	if !strings.HasPrefix(prefix, "devices/") || !strings.HasSuffix(prefix, "/") {
+		return false
+	}
+	return validDeviceID(strings.TrimSuffix(strings.TrimPrefix(prefix, "devices/"), "/"))
+}
+
+func validSyncBody(path string, content []byte) bool {
+	if !strings.HasSuffix(path, ".jsonl") {
+		return json.Valid(content)
+	}
+	for _, line := range strings.Split(string(content), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if !json.Valid([]byte(line)) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *apiServer) handleSyncManifestGet(w http.ResponseWriter, r *http.Request) {
@@ -331,7 +398,11 @@ func (s *apiServer) serveSyncFile(w http.ResponseWriter, r *http.Request, path s
 		return
 	}
 	w.Header().Set("ETag", f.Etag)
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if strings.HasSuffix(path, ".jsonl") {
+		w.Header().Set("Content-Type", "application/x-ndjson; charset=utf-8")
+	} else {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(f.Content)
 }
@@ -355,7 +426,7 @@ func (s *apiServer) storeSyncFile(w http.ResponseWriter, r *http.Request, path s
 		writeErr(w, http.StatusBadRequest, "read body failed")
 		return
 	}
-	if !json.Valid(content) {
+	if !validSyncBody(path, content) {
 		writeErr(w, http.StatusBadRequest, "body must be valid json")
 		return
 	}
@@ -384,4 +455,19 @@ func (s *apiServer) handleSyncFileDelete(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *apiServer) handleSyncList(w http.ResponseWriter, r *http.Request) {
+	prefix := r.URL.Query().Get("prefix")
+	if !validSyncPrefix(prefix) {
+		writeErr(w, http.StatusBadRequest, "invalid prefix")
+		return
+	}
+	keys, err := s.st.listFilePaths(r.Context(), s.currentUser(r).ID, prefix)
+	if err != nil {
+		slog.Error("fail, 同步文件列举失败", "prefix", prefix, "err", err)
+		writeErr(w, http.StatusInternalServerError, "list failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string][]string{"keys": keys})
 }

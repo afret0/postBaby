@@ -6,13 +6,15 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:postbaby/data/app_db.dart';
 import 'package:postbaby/sync/remote_store.dart';
+import 'package:postbaby/sync/seg_record.dart';
 import 'package:postbaby/sync/sync_engine.dart';
 
 class FakeStore implements RemoteStore {
   final Map<String, Uint8List> files = {};
+  final List<String> readLog = [];
+  final List<String> writeLog = [];
 
-  String etagOf(String path) =>
-      '"${Object.hashAll(files[path]!)}"';
+  String etagOf(String path) => '"${Object.hashAll(files[path]!)}"';
 
   @override
   Future<void> ensureReady() async {}
@@ -22,6 +24,7 @@ class FakeStore implements RemoteStore {
 
   @override
   Future<RemoteReadResult> read(String path, {String? ifNoneMatch}) async {
+    readLog.add(path);
     final bytes = files[path];
     if (bytes == null) return RemoteReadResult.missing();
     final etag = etagOf(path);
@@ -33,13 +36,34 @@ class FakeStore implements RemoteStore {
 
   @override
   Future<String?> write(String path, Uint8List bytes) async {
+    writeLog.add(path);
     files[path] = bytes;
     return etagOf(path);
   }
 
   @override
   Future<void> remove(String path) async {
+    writeLog.add('DEL:$path');
     files.remove(path);
+  }
+
+  @override
+  Future<List<String>> listDevices() async {
+    readLog.add('LIST:devices/');
+    final ids = <String>{};
+    for (final key in files.keys) {
+      final parts = key.split('/');
+      if (parts.length >= 3 && parts[0] == 'devices') {
+        ids.add(parts[1]);
+      }
+    }
+    return ids.toList()..sort();
+  }
+
+  @override
+  Future<List<String>> listKeys(String prefix) async {
+    readLog.add('LIST:$prefix');
+    return files.keys.where((key) => key.startsWith(prefix)).toList()..sort();
   }
 }
 
@@ -67,6 +91,31 @@ class Device {
     await db.close();
   }
 }
+
+Map<String, SegRecord> remoteRecords(FakeStore store) {
+  final out = <String, SegRecord>{};
+  for (final entry in store.files.entries) {
+    if (!entry.key.startsWith('devices/')) {
+      continue;
+    }
+    final body = utf8.decode(entry.value);
+    final records = entry.key.endsWith('.jsonl')
+        ? SegLayout.decodeSegment(body)
+        : entry.key.contains('/baseline-')
+            ? SegLayout.decodeBaseline(body)
+            : <SegRecord>[];
+    for (final record in records) {
+      final existing = out[record.key];
+      if (existing == null || record.winsOver(existing)) {
+        out[record.key] = record;
+      }
+    }
+  }
+  return out;
+}
+
+SegRecord? remoteRecord(FakeStore store, String kind, String id) =>
+    remoteRecords(store)['$kind/$id'];
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -98,7 +147,7 @@ void main() {
     return (wsId, colId, req);
   }
 
-  test('响应示例随请求文件同步到另一设备', () async {
+  test('响应示例随请求记录同步到另一设备', () async {
     final (_, colId, req) = await seedRequest(a);
     final example = RequestExample(
         id: 'e1',
@@ -114,8 +163,8 @@ void main() {
     await a.db.saveRequest(req.copyWith(
         examples: RequestExample.listToJson([example])));
     await a.sync();
-    final payload = utf8.decode(store.files['requests/${req.id}.json']!);
-    expect(payload, contains('"examples"'));
+    final record = remoteRecord(store, AppDb.kindRequest, req.id)!;
+    expect(record.payload['examples'], contains('成功'));
 
     await b.sync();
     final pulled = (await b.db.requestsOf(colId)).single;
@@ -184,7 +233,7 @@ void main() {
     expect(await a.db.conflictIds(), isEmpty);
   });
 
-  test('first upload then second device pulls everything', () async {
+  test('首台上传后第二台拉到全部实体', () async {
     final (wsId, colId, req) = await seedRequest(a);
     await a.db.saveRequest(
         req.copyWith(bodyMode: 'json', body: '{"a":1}'));
@@ -192,8 +241,9 @@ void main() {
     await a.db.saveGlobalVars([KvEntry(key: 'g', value: '1')]);
     await a.sync();
 
-    expect(store.files.containsKey('manifest.json'), true);
-    expect(store.files.containsKey('requests/${req.id}.json'), true);
+    final deviceId = await a.db.deviceId();
+    expect(store.files.containsKey(SegLayout.headKey(deviceId)), true);
+    expect(remoteRecord(store, AppDb.kindRequest, req.id), isNotNull);
 
     await b.sync();
     final wsList = await b.db.workspacesOrdered();
@@ -212,8 +262,9 @@ void main() {
     final key = '${AppDb.collapsedCollectionKeyPrefix}$colId';
     await a.db.setSetting(key, 'true');
     await a.sync();
-    expect(utf8.decode(store.files['manifest.json']!),
-        isNot(contains('collectionCollapsed')));
+    for (final record in remoteRecords(store).values) {
+      expect(jsonEncode(record.payload), isNot(contains('collectionCollapsed')));
+    }
 
     await b.sync();
     expect((await b.db.collectionsOf((await b.db.workspacesOrdered()).single.id))
@@ -228,7 +279,7 @@ void main() {
     expect(await b.db.setting(key), 'false');
   });
 
-  test('集合与文件夹说明随集合 meta 同步', () async {
+  test('集合与文件夹说明随集合记录同步', () async {
     final (_, colId, req) = await seedRequest(a);
     await a.db.saveRequest(
         req.copyWith(folderPath: jsonEncode(['internal', 'sub'])));
@@ -251,27 +302,41 @@ void main() {
         'B 端修改');
   });
 
-  test('修改文件夹说明只动 manifest 不重传请求文件', () async {
+  test('修改文件夹说明只推集合记录不重推请求', () async {
     final (_, colId, req) = await seedRequest(a);
     await a.db.saveRequest(
         req.copyWith(folderPath: jsonEncode(['internal'])));
     await a.sync();
-    final fileEtag = store.etagOf('requests/${req.id}.json');
+    final before = remoteRecord(store, AppDb.kindRequest, req.id)!;
     Device.now += 1000;
     await a.db.updateFolderDoc(colId, ['internal'], '说明');
     final outcome = await a.engine.requestSync('manual');
     expect(outcome.error, isNull);
-    expect(outcome.uploaded, 0);
-    expect(store.etagOf('requests/${req.id}.json'), fileEtag);
+    expect(outcome.uploaded, 1);
+    final after = remoteRecord(store, AppDb.kindRequest, req.id)!;
+    expect(sameSegPayload(before, after), true);
   });
 
-  test('旧版 base 缺 folderDocs 键内容未变不 bump 集合', () async {
+  test('基线缺 folderDocs 键内容未变不 bump 集合', () async {
     final (_, colId, _) = await seedRequest(a);
     await a.sync();
-    final states = await a.db.syncStateMap();
-    final base = jsonDecode(states[colId]!.baseJson) as Map<String, dynamic>;
-    base.remove('folderDocs');
-    await a.db.setSyncState(colId, AppDb.kindCollection, base);
+    final key = '${AppDb.kindCollection}/$colId';
+    final state = (await a.db.syncStateOf(key))!;
+    final record = SegRecord.fromJson(
+        (jsonDecode(state.baseJson) as Map).cast<String, dynamic>());
+    final payload = Map<String, dynamic>.from(record.payload)
+      ..remove('folderDocs');
+    await a.db.setSyncState(
+        key,
+        AppDb.kindCollection,
+        SegRecord(
+          table: record.table,
+          id: record.id,
+          deleted: record.deleted,
+          updatedAt: record.updatedAt,
+          deviceId: record.deviceId,
+          payload: payload,
+        ).toJson());
     final before = (await a.db.collectionById(colId))!.updateAt;
     final outcome = await a.engine.requestSync('manual');
     expect(outcome.error, isNull);
@@ -299,7 +364,7 @@ void main() {
     expect(docs.containsKey('internal'), false);
   });
 
-  test('incremental update propagates and etag short-circuits', () async {
+  test('增量更新传播且稳态不重读段', () async {
     final (_, colId, req) = await seedRequest(a);
     await a.sync();
     await b.sync();
@@ -314,13 +379,26 @@ void main() {
   });
 
   Future<void> stripBaseExamples(Device device, String id) async {
-    final states = await device.db.syncStateMap();
-    final base = jsonDecode(states[id]!.baseJson) as Map<String, dynamic>;
-    base.remove('examples');
-    await device.db.setSyncState(id, AppDb.kindRequest, base);
+    final key = '${AppDb.kindRequest}/$id';
+    final state = (await device.db.syncStateOf(key))!;
+    final record = SegRecord.fromJson(
+        (jsonDecode(state.baseJson) as Map).cast<String, dynamic>());
+    final payload = Map<String, dynamic>.from(record.payload)
+      ..remove('examples');
+    await device.db.setSyncState(
+        key,
+        AppDb.kindRequest,
+        SegRecord(
+          table: record.table,
+          id: record.id,
+          deleted: record.deleted,
+          updatedAt: record.updatedAt,
+          deviceId: record.deviceId,
+          payload: payload,
+        ).toJson());
   }
 
-  test('旧版 base 缺 examples 键内容未变不触发重传', () async {
+  test('基线缺 examples 键内容未变不触发重传', () async {
     final (_, _, req) = await seedRequest(a);
     await a.sync();
     await stripBaseExamples(a, req.id);
@@ -329,22 +407,26 @@ void main() {
     expect(outcome.uploaded, 0);
   });
 
-  test('旧版 base 仅改名只更新 manifest 不重传文件', () async {
+  test('仅改名只推一条请求记录且正文不变', () async {
     final (_, colId, req) = await seedRequest(a);
+    await a.db.saveRequest(req.copyWith(bodyMode: 'json', body: '{"a":1}'));
     await a.sync();
-    final fileEtag = store.etagOf('requests/${req.id}.json');
+    final before = remoteRecord(store, AppDb.kindRequest, req.id)!;
     await stripBaseExamples(a, req.id);
     Device.now += 1000;
-    await a.db.saveRequest(req.copyWith(name: 'Renamed'));
+    final current = (await a.db.requestsOf(colId)).single;
+    await a.db.saveRequest(current.copyWith(name: 'Renamed'));
     final outcome = await a.engine.requestSync('manual');
     expect(outcome.error, isNull);
-    expect(outcome.uploaded, 0);
-    expect(store.etagOf('requests/${req.id}.json'), fileEtag);
+    expect(outcome.uploaded, 1);
+    final after = remoteRecord(store, AppDb.kindRequest, req.id)!;
+    expect(after.payload['body'], before.payload['body']);
+    expect(after.payload['name'], 'Renamed');
     await b.sync();
     expect((await b.db.requestsOf(colId)).single.name, 'Renamed');
   });
 
-  test('旧版 base 内容编辑只上传改动的那条请求', () async {
+  test('内容编辑只上传改动的那条请求', () async {
     final (_, colId, req) = await seedRequest(a);
     await a.db.createRequest(colId, name: 'Req2');
     final reqs = await a.db.requestsOf(colId);
@@ -359,7 +441,40 @@ void main() {
     expect(outcome.uploaded, 1);
   });
 
-  test('deletion propagates via tombstone', () async {
+  test('同毫秒再次编辑仍会推送并对端取最后一条', () async {
+    final (_, colId, req) = await seedRequest(a);
+    await a.db.saveRequest(req.copyWith(url: 'https://first'));
+    await a.sync();
+    await a.db.saveRequest(
+        (await a.db.requestsOf(colId)).single.copyWith(url: 'https://warm'));
+    await a.sync();
+    final pushed = (await a.db.requestsOf(colId)).single;
+    await a.db.saveRequest(pushed.copyWith(url: 'https://second'));
+    expect((await a.db.requestsOf(colId)).single.updateAt, pushed.updateAt);
+    final outcome = await a.engine.requestSync('manual');
+    expect(outcome.error, isNull);
+    expect(outcome.uploaded, 1);
+    await b.sync();
+    expect((await b.db.requestsOf(colId)).single.url, 'https://second');
+  });
+
+  test('同毫秒删除与编辑对端按段日志顺序取最后一条', () async {
+    final (_, colId, req) = await seedRequest(a);
+    await a.sync();
+    await b.sync();
+    await a.db.deleteRequest(req.id);
+    await a.sync();
+    await b.sync();
+    expect(await b.db.requestsOf(colId), isEmpty);
+    await a.db.createRequest(colId, name: 'Req');
+    final revived = (await a.db.requestsOf(colId)).single;
+    expect(revived.updateAt, req.updateAt);
+    await a.sync();
+    await b.sync();
+    expect((await b.db.requestsOf(colId)).single.id, revived.id);
+  });
+
+  test('删除随墓碑传播', () async {
     final (_, colId, req) = await seedRequest(a);
     await a.sync();
     await b.sync();
@@ -370,10 +485,10 @@ void main() {
     await a.sync();
     await b.sync();
     expect((await b.db.requestsOf(colId)), isEmpty);
-    expect((await b.db.requestsOf(colId)), isEmpty);
+    expect(remoteRecord(store, AppDb.kindRequest, req.id)!.deleted, true);
   });
 
-  test('edit newer than deletion revives record on both devices', () async {
+  test('晚于删除的编辑在两端复活记录', () async {
     final (_, colId, req) = await seedRequest(a);
     await a.sync();
     await b.sync();
@@ -391,7 +506,7 @@ void main() {
     expect((await a.db.requestsOf(colId)).single.name, 'Newer edit');
   });
 
-  test('body conflict recorded then resolved with pick local', () async {
+  test('body 冲突记录后按本地裁决', () async {
     final (_, colId, req) = await seedRequest(a);
     await a.db.saveRequest(req.copyWith(bodyMode: 'json', body: 'base'));
     await a.sync();
@@ -416,7 +531,7 @@ void main() {
     expect((await a.db.requestsOf(colId)).single.body, 'local-b');
   });
 
-  test('environment wholesale conflict resolved pick local', () async {
+  test('环境整体冲突按本地裁决', () async {
     final (wsId, _, _) = await seedRequest(a);
     final envId = await a.db.createEnvironment(wsId, 'Dev');
     await a.db.saveEnvironment(
@@ -442,16 +557,17 @@ void main() {
     expect(vars.single.value, 'from-b');
   });
 
-  test('auto sync switch gates non-manual runs only', () async {
+  test('自动同步开关只拦非手动触发', () async {
     await seedRequest(a);
     await a.db.setSetting(AppDb.syncAutoKey, 'false');
     await a.engine.reloadConfig();
     final skipped = await a.engine.requestSync('edit');
     expect(skipped.ran, false);
-    expect(store.files.containsKey('manifest.json'), false);
+    expect(store.files.keys.where((k) => k.startsWith('devices/')), isEmpty);
     final manual = await a.engine.requestSync('manual');
     expect(manual.ran, true);
-    expect(store.files.containsKey('manifest.json'), true);
+    final deviceId = await a.db.deviceId();
+    expect(store.files.containsKey(SegLayout.headKey(deviceId)), true);
 
     await a.db.setSetting(AppDb.syncAutoKey, 'true');
     await a.engine.reloadConfig();
@@ -459,17 +575,184 @@ void main() {
     expect(auto.ran, true);
   });
 
-  test('manifest stays valid json with expected shape', () async {
+  test('段日志布局 head 与每行记录都是合法 json', () async {
     final (_, _, req) = await seedRequest(a);
     await a.sync();
-    final manifest =
-        jsonDecode(utf8.decode(store.files['manifest.json']!)) as Map;
-    expect(manifest['workspaces'], isA<List>());
-    expect(manifest['requests'], isA<List>());
-    final meta = (manifest['requests'] as List)
-        .cast<Map>()
-        .firstWhere((r) => r['id'] == req.id);
-    expect(meta['updateAt'], isA<int>());
-    expect(meta.containsKey('body'), false);
+    final deviceId = await a.db.deviceId();
+    final head = SegLayout.decodeHead(
+        utf8.decode(store.files[SegLayout.headKey(deviceId)]!));
+    expect(head.latestSeq, greaterThan(0));
+    final bodyKey = head.baselineSeq == head.latestSeq
+        ? SegLayout.baselineKey(deviceId, head.latestSeq)
+        : SegLayout.segmentKey(deviceId, head.latestSeq);
+    final body = utf8.decode(store.files[bodyKey]!);
+    if (bodyKey.endsWith('.jsonl')) {
+      final lines =
+          body.split('\n').where((l) => l.trim().isNotEmpty);
+      expect(lines, isNotEmpty);
+      for (final line in lines) {
+        expect(jsonDecode(line), isA<Map>());
+      }
+    } else {
+      expect(jsonDecode(body), isA<Map>());
+    }
+    final record = remoteRecord(store, AppDb.kindRequest, req.id)!;
+    expect(record.payload['updateAt'], isA<int>());
+    expect(record.payload.containsKey('body'), true);
+  });
+
+  test('升级迁移把存量本地数据写成基线且只写一次', () async {
+    final (_, colId, req) = await seedRequest(a);
+    await a.sync();
+    final deviceId = await a.db.deviceId();
+    expect(store.files.containsKey(SegLayout.baselineKey(deviceId, 1)), true);
+    expect(await a.db.setting(AppDb.syncSegMigratedKey), '1');
+    expect(remoteRecord(store, AppDb.kindRequest, req.id), isNotNull);
+
+    store.writeLog.clear();
+    await a.sync();
+    expect(store.writeLog.where((k) => k.contains('baseline-')), isEmpty);
+    expect((await a.db.requestsOf(colId)).single.id, req.id);
+  });
+
+  test('稳态同步只读 head 不读段不写远端', () async {
+    await seedRequest(a);
+    await a.sync();
+    await b.sync();
+    await a.sync();
+    await b.sync();
+
+    store.readLog.clear();
+    store.writeLog.clear();
+    await a.sync();
+    expect(store.writeLog, isEmpty);
+    expect(store.readLog.where((k) => k.contains('seg-')), isEmpty);
+    expect(store.readLog.where((k) => k.contains('baseline-')), isEmpty);
+    expect(store.readLog.where((k) => k == 'manifest.json'), isEmpty);
+    expect(
+        store.readLog
+            .every((k) => k == 'LIST:devices/' || k.endsWith('head.json')),
+        true);
+  });
+
+  test('超过单批上限的改动分批推送且全部到达对端', () async {
+    final (_, colId, _) = await seedRequest(a);
+    await a.sync();
+    for (var i = 0; i < 520; i++) {
+      await a.db.createRequest(colId, name: 'R$i');
+    }
+    await a.sync();
+    final deviceId = await a.db.deviceId();
+    final head = SegLayout.decodeHead(
+        utf8.decode(store.files[SegLayout.headKey(deviceId)]!));
+    expect(head.latestSeq, greaterThanOrEqualTo(2));
+    await b.sync();
+    expect((await b.db.requestsOf(colId)).length, 521);
+  });
+
+  test('旧 manifest 数据一次性导入后不再读 manifest', () async {
+    final wsId = await a.db.createWorkspace('OldWS');
+    final colId = await a.db.createCollection(wsId, 'OldCol');
+    final reqId = await a.db.createRequest(colId,
+        name: 'OldReq', bodyMode: 'json', body: '{"old":1}');
+    final manifest = {
+      'version': 1,
+      'updatedAt': Device.now,
+      'workspaces': [
+        {
+          'id': wsId,
+          'name': 'OldWS',
+          'createAt': Device.now,
+          'updateAt': Device.now,
+        },
+      ],
+      'collections': [
+        {
+          'id': colId,
+          'workspaceId': wsId,
+          'name': 'OldCol',
+          'createAt': Device.now,
+          'updateAt': Device.now,
+        },
+      ],
+      'requests': [
+        {
+          'id': reqId,
+          'collectionId': colId,
+          'name': 'OldReq',
+          'method': 'GET',
+          'url': '',
+          'createAt': Device.now,
+          'updateAt': Device.now,
+        },
+      ],
+      'environments': [],
+      'globals': [],
+      'tombstones': [],
+    };
+    store.files['manifest.json'] =
+        Uint8List.fromList(utf8.encode(jsonEncode(manifest)));
+    store.files['requests/$reqId.json'] = Uint8List.fromList(utf8.encode(
+        jsonEncode({
+      'headers': [],
+      'params': [],
+      'bodyMode': 'json',
+      'body': '{"old":1}',
+      'description': '',
+      'examples': [],
+    })));
+
+    await b.sync();
+    expect((await b.db.requestsOf(colId)).single.body, '{"old":1}');
+    expect(await b.db.setting(AppDb.syncLegacyImportedKey), '1');
+
+    store.readLog.clear();
+    await b.sync();
+    expect(store.readLog.where((k) => k == 'manifest.json'), isEmpty);
+  });
+
+  test('离线超出保留窗口按基线重建拿到全量', () async {
+    final (_, colId, req) = await seedRequest(a);
+    await a.sync();
+    Device.now += AppDb.syncCompactIntervalMs + 1000;
+    await a.db.saveRequest(req.copyWith(name: 'AfterCompact'));
+    await a.sync();
+    final deviceId = await a.db.deviceId();
+    final head = SegLayout.decodeHead(
+        utf8.decode(store.files[SegLayout.headKey(deviceId)]!));
+    expect(head.baselineSeq, head.latestSeq);
+    expect(store.files.keys.where((k) => k.contains('seg-')), isEmpty);
+
+    await b.sync();
+    expect((await b.db.requestsOf(colId)).single.name, 'AfterCompact');
+  });
+
+  test('远端被清空时保护本地并反向重建基线', () async {
+    final (_, colId, req) = await seedRequest(a);
+    await a.sync();
+    store.files.clear();
+    await a.sync();
+    expect((await a.db.requestsOf(colId)).single.id, req.id);
+    final deviceId = await a.db.deviceId();
+    expect(store.files.containsKey(SegLayout.headKey(deviceId)), true);
+    expect(remoteRecord(store, AppDb.kindRequest, req.id), isNotNull);
+  });
+
+  test('远端为空时拒绝以远端为准重建', () async {
+    final (_, colId, _) = await seedRequest(a);
+    final outcome = await a.engine.rebuildFromRemote();
+    expect(outcome.error, isNotNull);
+    expect((await a.db.requestsOf(colId)).length, 1);
+  });
+
+  test('以远端为准重建后本地与远端一致', () async {
+    final (_, colId, req) = await seedRequest(a);
+    await a.db.saveRequest(req.copyWith(bodyMode: 'json', body: '{"a":1}'));
+    await a.sync();
+    await b.db.createWorkspace('LocalOnly');
+    final outcome = await b.engine.rebuildFromRemote();
+    expect(outcome.error, isNull);
+    expect((await b.db.workspacesOrdered()).single.name, 'WS');
+    expect((await b.db.requestsOf(colId)).single.body, '{"a":1}');
   });
 }

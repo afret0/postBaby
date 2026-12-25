@@ -34,6 +34,10 @@ abstract class RemoteStore {
 
   Future<void> remove(String path);
 
+  Future<List<String>> listDevices();
+
+  Future<List<String>> listKeys(String prefix);
+
   Future<void> ensureReady();
 
   String get describe;

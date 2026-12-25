@@ -16,6 +16,7 @@ class Workspaces extends Table {
   IntColumn get sortKey => integer().nullable()();
   IntColumn get createAt => integer()();
   IntColumn get updateAt => integer()();
+  IntColumn get syncModifiedAt => integer().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -31,6 +32,7 @@ class Collections extends Table {
   IntColumn get sortKey => integer().nullable()();
   IntColumn get createAt => integer()();
   IntColumn get updateAt => integer()();
+  IntColumn get syncModifiedAt => integer().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -53,6 +55,7 @@ class Requests extends Table {
   IntColumn get sortKey => integer().nullable()();
   IntColumn get createAt => integer()();
   IntColumn get updateAt => integer()();
+  IntColumn get syncModifiedAt => integer().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -67,6 +70,7 @@ class Environments extends Table {
   IntColumn get sortKey => integer().nullable()();
   IntColumn get createAt => integer()();
   IntColumn get updateAt => integer()();
+  IntColumn get syncModifiedAt => integer().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -77,6 +81,7 @@ class Globals extends Table {
   TextColumn get vars => text().withDefault(const Constant('[]'))();
   IntColumn get createAt => integer()();
   IntColumn get updateAt => integer()();
+  IntColumn get syncModifiedAt => integer().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -489,6 +494,14 @@ class AppDb extends _$AppDb {
   static const syncProtocolServer = 'server';
   static const syncPollMinutesMax = 1440;
   static const syncRequestTimeout = Duration(seconds: 15);
+  static const syncSegMigratedKey = 'syncSegMigrated';
+  static const syncLegacyImportedKey = 'syncLegacyImported';
+  static const syncUploadCursorMsKey = 'syncUploadCursorMs';
+  static const syncDeviceSeqPrefix = 'syncDeviceSeq:';
+  static const syncLastCompactAtKey = 'syncLastCompactAt';
+  static const syncSegRetentionDays = 90;
+  static const syncPushBatchLimit = 500;
+  static const syncCompactIntervalMs = 24 * 3600 * 1000;
 
   static const grpcProtoSetKeyPrefix = 'grpcProtoSet:';
   static const grpcTargetKeyPrefix = 'grpcTarget:';
@@ -529,7 +542,7 @@ class AppDb extends _$AppDb {
       );
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -551,6 +564,32 @@ class AppDb extends _$AppDb {
           }
           if (!await _columnExists('publishes', 'refresh_hours')) {
             await m.addColumn(publishes, publishes.refreshHours);
+          }
+          if (from < 8) {
+            for (final table in [
+              'workspaces',
+              'collections',
+              'requests',
+              'environments',
+              'globals',
+            ]) {
+              if (!await _columnExists(table, 'sync_modified_at')) {
+                await customStatement(
+                    'ALTER TABLE $table ADD COLUMN sync_modified_at INTEGER');
+              }
+              await customStatement(
+                  'UPDATE $table SET sync_modified_at = update_at WHERE sync_modified_at IS NULL');
+            }
+            await customStatement(
+                'UPDATE workspaces SET sync_modified_at = MAX(sync_modified_at, COALESCE((SELECT MAX(deleted_at) FROM tombstones WHERE tombstones.id = workspaces.id), 0))');
+            await customStatement(
+                'UPDATE collections SET sync_modified_at = MAX(sync_modified_at, COALESCE((SELECT MAX(deleted_at) FROM tombstones WHERE tombstones.id = collections.id), 0))');
+            await customStatement(
+                'UPDATE requests SET sync_modified_at = MAX(sync_modified_at, COALESCE((SELECT MAX(deleted_at) FROM tombstones WHERE tombstones.id = requests.id), 0))');
+            await customStatement(
+                'UPDATE environments SET sync_modified_at = MAX(sync_modified_at, COALESCE((SELECT MAX(deleted_at) FROM tombstones WHERE tombstones.id = environments.id), 0))');
+            await customStatement(
+                'UPDATE globals SET sync_modified_at = MAX(sync_modified_at, COALESCE((SELECT MAX(deleted_at) FROM tombstones WHERE tombstones.id = globals.id), 0))');
           }
           if (from < 5) {
             await customStatement(
@@ -645,6 +684,7 @@ class AppDb extends _$AppDb {
       vars: Value(varsJson),
       createAt: Value(existing?.createAt ?? now),
       updateAt: Value(now),
+      syncModifiedAt: Value(now),
     ));
     await _recordSave(
         kindGlobals,
@@ -664,6 +704,7 @@ class AppDb extends _$AppDb {
       name: name,
       createAt: now,
       updateAt: now,
+      syncModifiedAt: Value(now),
     ));
     await _recordHistory(
         kindWorkspace, id, name, historyOpCreate, _wsContent(id, name, null, now));
@@ -675,7 +716,10 @@ class AppDb extends _$AppDb {
         await (select(workspaces)..where((t) => t.id.equals(id)))
             .getSingleOrNull();
     await (update(workspaces)..where((t) => t.id.equals(id))).write(
-        WorkspacesCompanion(name: Value(name), updateAt: Value(clock())));
+        WorkspacesCompanion(
+            name: Value(name),
+            updateAt: Value(clock()),
+            syncModifiedAt: Value(clock())));
     if (existing != null) {
       await _recordSave(
           kindWorkspace,
@@ -696,6 +740,7 @@ class AppDb extends _$AppDb {
       name: name,
       createAt: now,
       updateAt: now,
+      syncModifiedAt: Value(now),
     ));
     await _recordHistory(kindCollection, id, name, historyOpCreate,
         _colContent(id, workspaceId, name, '', null, now));
@@ -711,7 +756,8 @@ class AppDb extends _$AppDb {
         CollectionsCompanion(
             name: Value(name),
             description: Value(description),
-            updateAt: Value(clock())));
+            updateAt: Value(clock()),
+            syncModifiedAt: Value(clock())));
     if (existing != null) {
       await _recordSave(
           kindCollection,
@@ -751,7 +797,9 @@ class AppDb extends _$AppDb {
     }
     await (update(collections)..where((t) => t.id.equals(collectionId))).write(
         CollectionsCompanion(
-            folderDocs: Value(encoded), updateAt: Value(clock())));
+            folderDocs: Value(encoded),
+            updateAt: Value(clock()),
+            syncModifiedAt: Value(clock())));
     await _recordSave(
         kindCollection,
         collectionId,
@@ -858,7 +906,9 @@ class AppDb extends _$AppDb {
     if (moved > 0 || encoded != existing.folderDocs) {
       await (update(collections)..where((t) => t.id.equals(collectionId)))
           .write(CollectionsCompanion(
-              folderDocs: Value(encoded), updateAt: Value(clock())));
+              folderDocs: Value(encoded),
+              updateAt: Value(clock()),
+              syncModifiedAt: Value(clock())));
       await _recordSave(
           kindCollection,
           collectionId,
@@ -925,7 +975,10 @@ class AppDb extends _$AppDb {
         continue;
       }
       await (update(collections)..where((t) => t.id.equals(c.id))).write(
-          CollectionsCompanion(sortKey: Value(i), updateAt: Value(clock())));
+          CollectionsCompanion(
+              sortKey: Value(i),
+              updateAt: Value(clock()),
+              syncModifiedAt: Value(clock())));
       await _recordSave(
           kindCollection,
           c.id,
@@ -968,6 +1021,7 @@ class AppDb extends _$AppDb {
       folderPath: Value(folderPath),
       createAt: now,
       updateAt: now,
+      syncModifiedAt: Value(now),
     ));
     final created = await (select(requests)
           ..where((t) => t.id.equals(requestId)))
@@ -982,7 +1036,8 @@ class AppDb extends _$AppDb {
         await (select(requests)..where((t) => t.id.equals(req.id)))
             .getSingleOrNull();
     await (update(requests)..where((t) => t.id.equals(req.id)))
-        .write(req.toCompanion(false).copyWith(updateAt: Value(clock())));
+        .write(req.toCompanion(false).copyWith(
+            updateAt: Value(clock()), syncModifiedAt: Value(clock())));
     await _recordSave(kindRequest, req.id, req.name,
         existing == null ? null : _reqContent(existing), _reqContent(req));
   }
@@ -1010,7 +1065,10 @@ class AppDb extends _$AppDb {
         continue;
       }
       await (update(requests)..where((t) => t.id.equals(r.id))).write(
-          RequestsCompanion(sortKey: Value(i), updateAt: Value(clock())));
+          RequestsCompanion(
+              sortKey: Value(i),
+              updateAt: Value(clock()),
+              syncModifiedAt: Value(clock())));
       await _recordSave(kindRequest, r.id, r.name, _reqContent(r),
           _reqContent(r.copyWith(sortKey: Value(i))));
     }
@@ -1030,6 +1088,7 @@ class AppDb extends _$AppDb {
       vars: Value(varsJson),
       createAt: now,
       updateAt: now,
+      syncModifiedAt: Value(now),
     ));
     await _recordHistory(kindEnvironment, id, name, historyOpCreate,
         _envContent(id, workspaceId, name, varsJson, null, now));
@@ -1046,7 +1105,8 @@ class AppDb extends _$AppDb {
         EnvironmentsCompanion(
             name: Value(name),
             vars: Value(varsJson),
-            updateAt: Value(clock())));
+            updateAt: Value(clock()),
+            syncModifiedAt: Value(clock())));
     if (existing != null) {
       await _recordSave(
           kindEnvironment,
@@ -1438,6 +1498,7 @@ class AppDb extends _$AppDb {
           sortKey: Value(content['sortKey'] as int?),
           createAt: Value(content['createAt'] as int),
           updateAt: Value(now),
+          syncModifiedAt: Value(now),
         ));
       case kindCollection:
         await into(collections).insertOnConflictUpdate(CollectionsCompanion(
@@ -1449,6 +1510,7 @@ class AppDb extends _$AppDb {
           sortKey: Value(content['sortKey'] as int?),
           createAt: Value(content['createAt'] as int),
           updateAt: Value(now),
+          syncModifiedAt: Value(now),
         ));
       case kindRequest:
         await into(requests).insertOnConflictUpdate(RequestsCompanion(
@@ -1466,6 +1528,7 @@ class AppDb extends _$AppDb {
           sortKey: Value(content['sortKey'] as int?),
           createAt: Value(content['createAt'] as int),
           updateAt: Value(now),
+          syncModifiedAt: Value(now),
         ));
       case kindEnvironment:
         await into(environments).insertOnConflictUpdate(EnvironmentsCompanion(
@@ -1476,6 +1539,7 @@ class AppDb extends _$AppDb {
           sortKey: Value(content['sortKey'] as int?),
           createAt: Value(content['createAt'] as int),
           updateAt: Value(now),
+          syncModifiedAt: Value(now),
         ));
       case kindGlobals:
         await into(globals).insertOnConflictUpdate(GlobalsCompanion(
@@ -1483,6 +1547,7 @@ class AppDb extends _$AppDb {
           vars: Value(content['vars'] as String? ?? '[]'),
           createAt: Value(content['createAt'] as int),
           updateAt: Value(now),
+          syncModifiedAt: Value(now),
         ));
     }
   }
@@ -1518,6 +1583,78 @@ class AppDb extends _$AppDb {
         baseJson: Value(jsonEncode(json)),
         syncedAt: Value(clock()),
       ));
+
+  Future<SyncStateData?> syncStateOf(String id) =>
+      (select(syncState)..where((t) => t.id.equals(id))).getSingleOrNull();
+
+  Future<void> removeSyncState(String id) =>
+      (delete(syncState)..where((t) => t.id.equals(id))).go();
+
+  Future<void> clearSyncStates() => delete(syncState).go();
+
+  Future<List<Workspace>> workspacesChangedAfter(int afterMs) =>
+      (select(workspaces)
+            ..where((t) => t.syncModifiedAt.isBiggerOrEqualValue(afterMs))
+            ..orderBy([(t) => OrderingTerm.asc(t.syncModifiedAt)]))
+          .get();
+
+  Future<List<Collection>> collectionsChangedAfter(int afterMs) =>
+      (select(collections)
+            ..where((t) => t.syncModifiedAt.isBiggerOrEqualValue(afterMs))
+            ..orderBy([(t) => OrderingTerm.asc(t.syncModifiedAt)]))
+          .get();
+
+  Future<List<Request>> requestsChangedAfter(int afterMs) =>
+      (select(requests)
+            ..where((t) => t.syncModifiedAt.isBiggerOrEqualValue(afterMs))
+            ..orderBy([(t) => OrderingTerm.asc(t.syncModifiedAt)]))
+          .get();
+
+  Future<List<Environment>> environmentsChangedAfter(int afterMs) =>
+      (select(environments)
+            ..where((t) => t.syncModifiedAt.isBiggerOrEqualValue(afterMs))
+            ..orderBy([(t) => OrderingTerm.asc(t.syncModifiedAt)]))
+          .get();
+
+  Future<List<Global>> globalsChangedAfter(int afterMs) =>
+      (select(globals)
+            ..where((t) => t.syncModifiedAt.isBiggerOrEqualValue(afterMs))
+            ..orderBy([(t) => OrderingTerm.asc(t.syncModifiedAt)]))
+          .get();
+
+  Future<int> maxSyncModifiedAt() async {
+    final rows = await customSelect(
+      'SELECT MAX(v) AS m FROM ('
+      'SELECT MAX(sync_modified_at) AS v FROM workspaces '
+      'UNION ALL SELECT MAX(sync_modified_at) FROM collections '
+      'UNION ALL SELECT MAX(sync_modified_at) FROM requests '
+      'UNION ALL SELECT MAX(sync_modified_at) FROM environments '
+      'UNION ALL SELECT MAX(sync_modified_at) FROM globals '
+      'UNION ALL SELECT MAX(deleted_at) FROM tombstones)',
+    ).get();
+    return rows.first.readNullable<int>('m') ?? 0;
+  }
+
+  Future<void> markSyncModified(String kind, String id) async {
+    final now = Value(clock());
+    switch (kind) {
+      case kindWorkspace:
+        await (update(workspaces)..where((t) => t.id.equals(id)))
+            .write(WorkspacesCompanion(syncModifiedAt: now));
+      case kindCollection:
+        await (update(collections)..where((t) => t.id.equals(id)))
+            .write(CollectionsCompanion(syncModifiedAt: now));
+      case kindRequest:
+        await (update(requests)..where((t) => t.id.equals(id)))
+            .write(RequestsCompanion(syncModifiedAt: now));
+      case kindEnvironment:
+        await (update(environments)..where((t) => t.id.equals(id)))
+            .write(EnvironmentsCompanion(syncModifiedAt: now));
+      case kindGlobals:
+        await (update(globals)..where((t) => t.id.equals(id)))
+            .write(GlobalsCompanion(syncModifiedAt: now));
+    }
+  }
 
   Future<Set<String>> conflictIds() async =>
       (await select(syncConflicts).get()).map((r) => r.recordId).toSet();
@@ -1564,6 +1701,7 @@ class AppDb extends _$AppDb {
       sortKey: Value(f.sortKey),
       createAt: Value(f.createAt),
       updateAt: Value(f.updateAt),
+      syncModifiedAt: const Value(null),
     ));
     await _recordSave(
         kindWorkspace,
@@ -1597,6 +1735,7 @@ class AppDb extends _$AppDb {
       sortKey: Value(sortKey),
       createAt: Value(createAt),
       updateAt: Value(updateAt),
+      syncModifiedAt: const Value(null),
     ));
     await _recordSave(
         kindCollection,
@@ -1620,7 +1759,8 @@ class AppDb extends _$AppDb {
     final existing =
         await (select(requests)..where((t) => t.id.equals(row.id)))
             .getSingleOrNull();
-    await into(requests).insertOnConflictUpdate(row.toCompanion(false));
+    await into(requests).insertOnConflictUpdate(
+        row.toCompanion(false).copyWith(syncModifiedAt: const Value(null)));
     await _recordSave(kindRequest, row.id, row.name,
         existing == null ? null : _reqContent(existing), _reqContent(row));
   }
@@ -1644,6 +1784,7 @@ class AppDb extends _$AppDb {
       sortKey: Value(sortKey),
       createAt: Value(createAt),
       updateAt: Value(updateAt),
+      syncModifiedAt: const Value(null),
     ));
     await _recordSave(
         kindEnvironment,
@@ -1666,6 +1807,7 @@ class AppDb extends _$AppDb {
       vars: Value(varsJson),
       createAt: Value(createAt),
       updateAt: Value(updateAt),
+      syncModifiedAt: const Value(null),
     ));
     await _recordSave(
         kindGlobals,

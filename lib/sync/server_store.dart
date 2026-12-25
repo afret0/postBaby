@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../data/app_db.dart';
 import 'remote_store.dart';
+import 'seg_record.dart';
 
 const _redirectCodes = {301, 302, 303, 307, 308};
 
@@ -154,7 +155,9 @@ class ServerStore implements RemoteStore {
         : _uri('/api/sync/file', {'path': path});
     final response = await _send(_client, 'PUT', uri, headers: {
       ..._auth,
-      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Type': path.endsWith('.jsonl')
+          ? 'application/x-ndjson; charset=utf-8'
+          : 'application/json; charset=utf-8',
     }, body: bytes);
     if (response.statusCode != 200) {
       developer.log(
@@ -174,6 +177,39 @@ class ServerStore implements RemoteStore {
           'fail, 服务端删除失败, path: $path, status: ${response.statusCode}');
       throw Exception('server remove $path status ${response.statusCode}');
     }
+  }
+
+  @override
+  Future<List<String>> listDevices() async {
+    final keys = await listKeys('${SegLayout.devicesRoot}/');
+    final ids = <String>{};
+    for (final key in keys) {
+      final parts = key.split('/');
+      if (parts.length >= 2) {
+        ids.add(parts[1]);
+      }
+    }
+    return ids.toList()..sort();
+  }
+
+  @override
+  Future<List<String>> listKeys(String prefix) async {
+    final response = await _send(
+        _client, 'GET', _uri('/api/sync/list', {'prefix': prefix}),
+        headers: _auth);
+    if (response.statusCode == 404) {
+      return [];
+    }
+    if (response.statusCode != 200) {
+      developer.log(
+          'fail, 服务端列举失败, prefix: $prefix, status: ${response.statusCode}');
+      throw Exception('server list $prefix status ${response.statusCode}');
+    }
+    final json = jsonDecode(response.body) as Map<String, dynamic>;
+    final keys = [
+      for (final key in (json['keys'] as List? ?? [])) '$key',
+    ]..sort();
+    return keys;
   }
 }
 

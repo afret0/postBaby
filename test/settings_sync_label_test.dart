@@ -39,6 +39,22 @@ class GatedStore implements RemoteStore {
   Future<void> remove(String path) async {
     files.remove(path);
   }
+
+  @override
+  Future<List<String>> listDevices() async {
+    final ids = <String>{};
+    for (final key in files.keys) {
+      final parts = key.split('/');
+      if (parts.length >= 3 && parts[0] == 'devices') {
+        ids.add(parts[1]);
+      }
+    }
+    return ids.toList()..sort();
+  }
+
+  @override
+  Future<List<String>> listKeys(String prefix) async =>
+      files.keys.where((key) => key.startsWith(prefix)).toList()..sort();
 }
 
 void main() {

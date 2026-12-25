@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 type sqlStore struct {
@@ -322,6 +323,26 @@ func (s *sqlStore) listFiles(ctx context.Context, userID string) ([]syncFile, er
 			return nil, err
 		}
 		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+func (s *sqlStore) listFilePaths(ctx context.Context, userID, prefix string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT path FROM sync_files WHERE user_id="+s.ph(1)+" ORDER BY path", userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		if strings.HasPrefix(path, prefix) {
+			out = append(out, path)
+		}
 	}
 	return out, rows.Err()
 }

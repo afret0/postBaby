@@ -126,6 +126,7 @@ type store interface {
 	putFile(ctx context.Context, f syncFile) error
 	deleteFile(ctx context.Context, userID, path string) error
 	listFiles(ctx context.Context, userID string) ([]syncFile, error)
+	listFilePaths(ctx context.Context, userID, prefix string) ([]string, error)
 	upsertDoc(ctx context.Context, d publishDoc) error
 	getDoc(ctx context.Context, id string) (*publishDoc, error)
 	deleteDoc(ctx context.Context, userID, id string) error

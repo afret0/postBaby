@@ -24,6 +24,12 @@ class _UnusedStore implements RemoteStore {
 
   @override
   Future<void> remove(String path) async {}
+
+  @override
+  Future<List<String>> listDevices() async => [];
+
+  @override
+  Future<List<String>> listKeys(String prefix) async => [];
 }
 
 void main() {

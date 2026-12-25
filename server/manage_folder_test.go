@@ -49,15 +49,24 @@ func (e *manageTestEnv) do(t *testing.T, method, path string, body any) *httptes
 
 func (e *manageTestEnv) manifest(t *testing.T) mManifest {
 	t.Helper()
-	f, err := e.st.getFile(context.Background(), "u1", "manifest.json")
-	if err != nil {
-		t.Fatal(err)
+	w := e.do(t, http.MethodGet, "/api/manage/tree", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("tree status = %d body=%s", w.Code, w.Body.String())
 	}
 	var m mManifest
-	if err := json.Unmarshal(f.Content, &m); err != nil {
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
 		t.Fatal(err)
 	}
 	return m
+}
+
+func (e *manageTestEnv) headBytes(t *testing.T) []byte {
+	t.Helper()
+	f, err := e.st.getFile(context.Background(), "u1", segHeadKey(manageDeviceID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f.Content
 }
 
 func TestManageRequestFolderPathLifecycle(t *testing.T) {
@@ -90,10 +99,7 @@ func TestManageRequestFolderPathLifecycle(t *testing.T) {
 		t.Fatalf("stored folderPath wrong: %+v", m.Requests)
 	}
 
-	manifestBefore, err := e.st.getFile(context.Background(), "u1", "manifest.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	headBefore := e.headBytes(t)
 	w = e.do(t, http.MethodPut, "/api/manage/requests", req)
 	var again struct {
 		ID        string `json:"id"`
@@ -106,12 +112,8 @@ func TestManageRequestFolderPathLifecycle(t *testing.T) {
 	if w.Code != http.StatusOK || again.Created || !again.Unchanged || again.ID != created.ID {
 		t.Fatalf("idempotent put wrong: status=%d resp=%+v", w.Code, again)
 	}
-	manifestAfter, err := e.st.getFile(context.Background(), "u1", "manifest.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(manifestBefore.Content, manifestAfter.Content) {
-		t.Fatal("unchanged put rewrote manifest")
+	if !bytes.Equal(headBefore, e.headBytes(t)) {
+		t.Fatal("unchanged put advanced manage head")
 	}
 
 	req2 := map[string]any{
@@ -268,32 +270,39 @@ func TestManageUnchangedNormalizesStoredPayload(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	f, err := e.st.getFile(ctx, "u1", "requests/"+created.ID+".json")
+	loose := map[string]json.RawMessage{
+		"id":           json.RawMessage(`"` + created.ID + `"`),
+		"collectionId": json.RawMessage(`"c1"`),
+		"name":         json.RawMessage(`"Get"`),
+		"method":       json.RawMessage(`"POST"`),
+		"url":          json.RawMessage(`"u"`),
+		"folderPath":   json.RawMessage(`"[ \"a\" ]"`),
+		"createAt":     json.RawMessage(`1`),
+		"updateAt":     json.RawMessage(`1`),
+		"deviceId":     json.RawMessage(`"server"`),
+		"deviceName":   json.RawMessage(`"manage-api"`),
+		"headers":      json.RawMessage(`"[ { \"key\": \"Content-Type\", \"value\": \"application/json\", \"enabled\": true } ]"`),
+		"params":       json.RawMessage(`"[]"`),
+		"bodyMode":     json.RawMessage(`"json"`),
+		"body":         json.RawMessage(`"{}"`),
+		"description":  json.RawMessage(`""`),
+		"examples":     json.RawMessage(`"[]"`),
+	}
+	rec := segRecord{
+		Table: "request", ID: created.ID, UpdatedAt: 1, DeviceID: "server", Payload: loose,
+	}
+	raw, err := json.Marshal(map[string]any{"v": 2, "at": 1, "records": []segRecord{rec}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var loose map[string]any
-	if err := json.Unmarshal(f.Content, &loose); err != nil {
+	if err := e.st.putFile(ctx, syncFile{UserID: "u1", Path: segBaselineKey(manageDeviceID, 1), Content: raw, Etag: etagOf(raw), UpdateAt: nowMs()}); err != nil {
 		t.Fatal(err)
 	}
-	reordered, err := json.MarshalIndent(loose, "", "  ")
+	head, err := json.Marshal(segHead{V: 2, LatestSeq: 1, BaselineSeq: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.st.putFile(ctx, syncFile{UserID: "u1", Path: "requests/" + created.ID + ".json", Content: reordered, Etag: etagOf(reordered), UpdateAt: nowMs()}); err != nil {
-		t.Fatal(err)
-	}
-	m := e.manifest(t)
-	for i := range m.Requests {
-		if m.Requests[i].ID == created.ID {
-			m.Requests[i].FolderPath = `[ "a" ]`
-		}
-	}
-	rawManifest, err := json.Marshal(m)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := e.st.putFile(ctx, syncFile{UserID: "u1", Path: "manifest.json", Content: rawManifest, Etag: etagOf(rawManifest), UpdateAt: nowMs()}); err != nil {
+	if err := e.st.putFile(ctx, syncFile{UserID: "u1", Path: segHeadKey(manageDeviceID), Content: head, Etag: etagOf(head), UpdateAt: nowMs()}); err != nil {
 		t.Fatal(err)
 	}
 

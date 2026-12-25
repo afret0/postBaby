@@ -115,6 +115,46 @@ void main() {
     await dir.delete(recursive: true);
   });
 
+  test('v7 老库升级补同步游标列并按更新时间与墓碑回填', () async {
+    final dir = await Directory.systemTemp.createTemp('pb_migration');
+    final file = await _seedDb(dir, 7);
+    final raw = sqlite.sqlite3.open(file.path);
+    for (final table in [
+      'workspaces',
+      'collections',
+      'requests',
+      'environments',
+      'globals',
+    ]) {
+      raw.execute('ALTER TABLE $table DROP COLUMN sync_modified_at');
+    }
+    raw.execute(
+        "INSERT INTO workspaces (id, name, create_at, update_at) VALUES ('w1','W',1,100)");
+    raw.execute(
+        "INSERT INTO collections (id, workspace_id, name, create_at, update_at) VALUES ('c1','w1','C',1,200)");
+    raw.execute(
+        "INSERT INTO requests (id, collection_id, name, create_at, update_at) VALUES ('r1','c1','R',1,300)");
+    raw.execute(
+        "INSERT INTO environments (id, workspace_id, name, create_at, update_at) VALUES ('e1','w1','E',1,400)");
+    raw.execute(
+        "INSERT INTO globals (id, create_at, update_at) VALUES ('globals',1,500)");
+    raw.execute(
+        "INSERT INTO tombstones (id, kind, deleted_at) VALUES ('r2','request',900)");
+    raw.close();
+    final db = AppDb(NativeDatabase(file));
+    final ws = await (db.select(db.workspaces)
+          ..where((t) => t.id.equals('w1')))
+        .getSingle();
+    final req = await (db.select(db.requests)..where((t) => t.id.equals('r1')))
+        .getSingle();
+    expect(ws.syncModifiedAt, 100);
+    expect((await db.collectionById('c1'))!.syncModifiedAt, 200);
+    expect(req.syncModifiedAt, 300);
+    expect(await db.maxSyncModifiedAt(), 900);
+    await db.close();
+    await dir.delete(recursive: true);
+  });
+
   test('v1 老库顺序升级补齐表与列', () async {
     final dir = await Directory.systemTemp.createTemp('pb_migration');
     final file = await _seedDb(dir, 1, dropFolder: true, dropExamples: true);

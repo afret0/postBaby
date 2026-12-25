@@ -40,6 +40,22 @@ class FakeStore implements RemoteStore {
   Future<void> remove(String path) async {
     files.remove(path);
   }
+
+  @override
+  Future<List<String>> listDevices() async {
+    final ids = <String>{};
+    for (final key in files.keys) {
+      final parts = key.split('/');
+      if (parts.length >= 3 && parts[0] == 'devices') {
+        ids.add(parts[1]);
+      }
+    }
+    return ids.toList()..sort();
+  }
+
+  @override
+  Future<List<String>> listKeys(String prefix) async =>
+      files.keys.where((key) => key.startsWith(prefix)).toList()..sort();
 }
 
 void main() {
@@ -405,7 +421,7 @@ void main() {
   });
 
   group('同步隔离', () {
-    test('历史只存本机，manifest 与同步文件不含历史', () async {
+    test('历史只存本机，段日志与基线不含历史', () async {
       final store = FakeStore();
       final engine = SyncEngine(db, storeOverride: store);
       await engine.init();
@@ -414,17 +430,18 @@ void main() {
       await db.saveRequest((await reqRow(s.req)).copyWith(url: 'https://a'));
       expect((await db.historyPage()).length, 4);
       await engine.requestSync('manual');
-      final manifestBytes = store.files[SyncEngine.manifestFile];
-      expect(manifestBytes, isNotNull);
-      final raw = utf8.decode(manifestBytes!);
-      expect(raw.contains('history'), false);
-      final manifest = jsonDecode(raw) as Map<String, dynamic>;
-      expect(manifest.containsKey('historyEntries'), false);
-      for (final path in store.files.keys) {
+      expect(store.files, isNotEmpty);
+      for (final entry in store.files.entries) {
+        final name = entry.key.split('/').last;
+        expect(entry.key.startsWith('devices/'), true, reason: entry.key);
         expect(
-            path == SyncEngine.manifestFile || path.startsWith('requests/'),
+            name == 'head.json' ||
+                name.startsWith('seg-') ||
+                name.startsWith('baseline-'),
             true,
-            reason: path);
+            reason: entry.key);
+        final raw = utf8.decode(entry.value);
+        expect(raw.contains('history'), false, reason: entry.key);
       }
     });
   });
